@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { EXIT, runOutline, type OutlineResult } from "../commands/outline.ts";
 import { runApply } from "../commands/apply.ts";
@@ -158,6 +157,3 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("/husk")) {
-  main(process.argv.slice(2)).then((code) => process.exit(code));
-}

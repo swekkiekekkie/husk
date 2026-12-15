@@ -1,0 +1,83 @@
+# Diagnostics reference
+
+Every message husk prints has a code. Errors stop the command, and nothing is written. Warnings and notes are informational, except risk warnings, which [must be accepted](safety.md#accepting-risks) in strict mode.
+
+Each message includes a `fix:` line with what to do. This page adds context.
+
+## Reading the outline
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `syntax` | The outline isn't valid TypeScript, apart from `[was …]` and `…`. | Fix the syntax at the reported location. |
+| `malformed-was` | A `[was` marker isn't of the form `[was name]` or `[was path:name]`. | Write `newName[was oldName]`. |
+| `was-misplaced` | A `[was …]` marker isn't directly after a declaration, member or parameter name. | Put it right after the *new* name. |
+| `outside-section` | Code appears before the first `// @file` header. | Move it into the section of the file it belongs to. |
+| `bad-section-header` | A `// @file` line can't be read, or a renamed section has no hash. | Use `// @file <path> #<hash>`, `// @file <new> [was <old>] #<hash>`, or `// @file <path>` for a new file. |
+| `duplicate-section` | Two sections describe the same file. | Merge them. |
+| `import-ignored` (warning) | An `import` line in an outline. | Remove it. husk manages imports. |
+| `reexport-in-body` | An `export … from` statement in an outline. | Remove it. Re-exports are listed in the read-only `// @reexports` line. |
+| `no-outlines` | There are no outline files. | Run `husk outline`. |
+| `outline-unreadable` | `husk outline` can't tell which sections hold edits, because an outline file has errors. | Fix the errors (see `husk plan`), or `husk outline --force` to discard edits. |
+
+## Planning
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `stale-section` | The source file changed after this section was generated. | Run `husk outline`, then redo the edits in that section. |
+| `unknown-file` | A section refers to a file that doesn't exist. | Regenerate outlines; check the path. |
+| `new-file-exists` | A section without a hash (a new file) uses the path of an existing file. | Restore the header with its hash, or choose a new path. |
+| `file-rename-conflict` | A file would be renamed to a path that already exists. | Choose a free path. |
+| `reexports-edited` | The `// @reexports` line was changed. | Restore it. |
+| `create-unsupported` | A declaration or member in the outline matches nothing in the code. | If it's a rename, add `[was oldName]`; otherwise remove it. |
+| `delete-unsupported` | A declaration or member is missing from a section. | Restore it. If the outline was cut short, `husk reset` and redo the edits. |
+| `unknown-was` | `[was X]` names something that doesn't exist. | Use the name as it is in the code. |
+| `ambiguous-was` | `[was X]`, and several files declare `X`. | Qualify it: `[was path/to/file.ts:X]`. |
+| `ambiguous-move` | A moved declaration's name exists in several files that also lost it. | Qualify it: `name[was path/to/file.ts:name]`. |
+| `duplicate-claim` | Two declarations claim the same original declaration. | Remove one of them, or one of the markers. |
+| `rename-needs-was` | One of several names in a declaration was changed without a marker. | Add `[was oldName]`. |
+| `was-mismatch` | A `[was]` marker disagrees with what's there (e.g. a parameter's old name, or overloads disagreeing). | Correct or remove the marker. |
+| `unsupported-edit` | Something other than names, docs, `export`, position or file changed: a type, an initializer, a body. | Restore the original text, which the message quotes. |
+| `signature-change-unsupported` | Parameters were added, removed or reordered. | Keep the parameter list; only rename parameters. |
+| `stmt-edited` | A top-level statement was changed, added, removed or moved. | Statements stay where they are; restore it. |
+| `inconsistent-intent` | Two edits contradict each other, e.g. a parameter renamed differently in the signature and in its `@param` tag, or a getter and setter renamed differently. | Make them agree, or change only one side. |
+| `pinned-file` | A pinned file would be renamed, or would lose its default export. | Leave it; see `pinnedFiles` in [Configuration](configuration.md#pinned-files). |
+| `param-renamed-from-doc` (note) | A `@param` tag was renamed, so the parameter is renamed too. | Nothing. |
+
+## Applying
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `name-conflict` | A rename would collide with an existing name: in scope at a reference, as a member, or with another rename. | Choose another name, or rename the existing one too. |
+| `move-name-conflict` | The target file already declares that name, or already has a default export. | Rename one of them first. |
+| `move-mutable-binding` | A `let`/`var` that other code reassigns can't move: the assignment would target an import. | Move the code that assigns it along with it, or leave it. |
+| `move-jsx-target` | Code with JSX can't move into a `.ts` file, or into a `.tsx` file when the project doesn't enable JSX. | Choose a `.tsx` target (or a `.ts` one). |
+| `move-namespace-conflict` | A namespace import (`ns.fn()`) can't be replaced with a direct import because the name is taken. | Rename one of them first. |
+| `export-in-use` | Removing `export` (or changing default/named) would break files that import it. | Keep the export. |
+| `cannot-rename` (external contract) | The member implements or overrides a member of a type declared outside the project (TypeScript's lib, a dependency), also through in-project base classes. | Keep its name. |
+| `cannot-export` | The export can't be changed in place (e.g. `export default` on a variable, or an `export { … }` list). | Change it by hand. |
+| `cannot-rename`, `cannot-move`, `cannot-reorder`, `cannot-edit-doc` | husk couldn't locate the declaration, e.g. an anonymous default export. | Give it a name first, or edit by hand. |
+| `dirty-tree` | Files husk would change have uncommitted modifications. | Commit or stash them, or use `--force`. |
+| `verify-failed` | Type checking found new errors: with `--verify`, or automatically after renaming members of interfaces or type literals, when an object literal of that shape couldn't be reached. | See the listed errors. For structural renames: keep the name, or rename the listed properties by hand. |
+| `write-failed` | Writing failed. Nothing was changed. | Check permissions and disk space. |
+| `export-added` (note) | husk added `export` to a declaration because moved code now imports it. | Nothing. |
+| `param-propagated` (note) | A parameter rename was carried to an implementation, or skipped because that implementation used another name. | Nothing. |
+| `ts-nocheck-boundary` (warning) | Code moved into or out of a file with `// @ts-nocheck`, so it is now type-checked for the first time, or no longer. | Check the new type errors, or that unchecked code is intended. |
+| `namespace-reexport` (warning) | An `export * as ns from` barrel no longer contains a moved declaration. | Check that barrel's consumers. |
+| `hook-failed` (warning) | A `postApply` or `postOutline` hook exited with an error. husk's own changes were made. | Fix the command in `husk.config.json`, and run it by hand. |
+| `residual-reference` (warning) | An old name or path appears in a string, a mock/import call, or a document. | Check and update by hand. |
+
+## Evaluation order
+
+See [Safety](safety.md#evaluation-order) for explanations and examples.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `eval-tdz` | error | A declaration would read a variable before it's initialized while the module loads. |
+| `eval-effect-order` | risk | Declarations with load-time side effects swapped order. |
+| `import-cycle` | risk | A new import cycle. |
+| `eval-side-effect-moved` | risk | A declaration with a load-time side effect moved to another module. |
+| `risk-not-accepted` | error | Risks were reported in strict mode. Review them, then `husk apply --accept-risk`. |
+
+## Internal errors
+
+`internal-render` and `internal-edit-conflict` mean husk hit a bug or a syntax it doesn't support. Nothing is written. Please report them with the file or outline that triggers them.

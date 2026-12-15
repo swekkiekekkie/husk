@@ -114,9 +114,17 @@ export async function runRename(cfg: HuskConfig, spec: string, to: string): Prom
   const doc = load(await ensureOutlines(cfg));
   const loc = findItem(doc, t.path, t.name);
   const lines = doc.files.get(loc.file)!;
+  if (t.member === undefined && loc.item.kind === "namespace" && /^\s*(export\s+)?declare\s+(global\b|module\s+["'])/.test(loc.item.text)) {
+    throw new EditError(`${t.name} is a \`declare global\` / \`declare module "…"\` augmentation; it has no name that can be renamed`);
+  }
   if (t.member === undefined) {
     const line = loc.item.loc!.line - 1;
     lines[line] = renameOnLine(lines[line]!, t.name, to);
+    // Further overload signatures carry the same name: rename them too (no second marker).
+    if (loc.item.kind === "function" && loc.item.params.length > 1) {
+      const re = new RegExp(`(\\bfunction\\s+)${t.name.replace(/[$]/g, "\\$&")}(?![\\p{L}\\p{N}$_])`, "u");
+      for (let i = line + 1; i <= loc.end; i++) lines[i] = lines[i]!.replace(re, `$1${to}`);
+    }
   } else {
     const m: Member | undefined = loc.item.members.find((x) => x.name === t.member);
     if (!m) throw new EditError(`${t.name} has no member ${t.member}${loc.item.members.length ? ` (it has: ${loc.item.members.map((x) => x.name).filter(Boolean).join(", ")})` : ""}`);

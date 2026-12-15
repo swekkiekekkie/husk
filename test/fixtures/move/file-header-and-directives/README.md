@@ -1,0 +1,1 @@
+Corpus finding (ufo): the target starts with `/* eslint-disable */` and `// @ts-nocheck`. New imports go *below* that header, which must stay first or `@ts-nocheck` stops working. Moving the first declaration out of the header file leaves the header in place. Crossing the `@ts-nocheck` boundary is reported. Imports also go after a `"use client"` directive.

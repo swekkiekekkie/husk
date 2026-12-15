@@ -110,3 +110,36 @@ export function functionGroupEnd(statements: readonly ts.Statement[], i: number)
   }
   return j;
 }
+
+/** Leading `"use …"` directive statements (the prologue): nothing may be inserted before them. */
+export function prologueEnd(sf: ts.SourceFile): number {
+  let i = 0;
+  while (i < sf.statements.length) {
+    const s = sf.statements[i]!;
+    if (!ts.isExpressionStatement(s) || !ts.isStringLiteral(s.expression)) break;
+    i++;
+  }
+  return i;
+}
+
+/**
+ * Comments directly above a statement that belong to it: a contiguous run (no blank lines)
+ * ending at the statement. A run that reaches the top of the file is the FILE header (a license,
+ * a ts-nocheck or eslint-disable directive) and stays where it is; only a JSDoc directly above the
+ * first statement still belongs to that statement.
+ */
+export function attachedCommentStart(sf: ts.SourceFile, node: ts.Node): number {
+  const start = node.getStart(sf);
+  const ranges = (ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []).filter((r) => r.end <= start);
+  let first = start;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const r = ranges[i]!;
+    if (/\n[ \t]*\n/.test(sf.text.slice(r.end, first))) break;
+    first = r.pos;
+  }
+  if (first < start && sf.text.slice(0, first).trim() === "") {
+    const doc = getDoc(sf, node);
+    return doc ? doc.start : start;
+  }
+  return first;
+}

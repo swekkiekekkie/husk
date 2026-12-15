@@ -1,0 +1,2 @@
+src/errors.ts error cannot-rename: cannot rename src/errors.ts:HttpError#name: it implements or overrides Error.name (typescript/lib/lib.es5.d.ts), which is declared outside the project, so renaming it would break that contract
+  fix: keep the member's name

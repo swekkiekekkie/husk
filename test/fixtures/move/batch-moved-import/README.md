@@ -1,0 +1,1 @@
+Corpus finding (ufo): `URLish` imports `parseHost`, and both move in one batch to different files. The copied import must point at `parseHost`'s new home, not its old one. The old file keeps no import it no longer uses.

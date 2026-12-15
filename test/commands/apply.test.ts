@@ -120,7 +120,7 @@ describe("husk apply", () => {
 });
 
 describe("cli", () => {
-  const cli = join(import.meta.dirname, "../../src/cli/main.ts");
+  const cli = join(import.meta.dirname, "../../src/cli/bin.ts");
   test("apply --dry-run output", async () => {
     const p = await project();
     p.edit(renameGetUser);

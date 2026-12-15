@@ -1,0 +1,2 @@
+src/counter.ts error move-jsx-target: src/App.tsx:Counter contains JSX, which src/counter.ts cannot hold
+  fix: move it to a .tsx file instead (e.g. src/counter.tsx)

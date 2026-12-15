@@ -1,0 +1,5 @@
+// @file src/App.tsx
+export const keep = 1;
+
+// @file src/counter.ts
+export function Counter() {…}

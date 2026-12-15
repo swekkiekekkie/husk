@@ -1,0 +1,2 @@
+husk plan: 1 op, 0 errors, 0 warnings
+  move         src/App.tsx:Counter → src/counter.ts

@@ -8,6 +8,7 @@
 import { posix } from "node:path";
 import ts from "typescript";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
+import { attachedCommentStart, prologueEnd } from "../outline/syntax.ts";
 
 export interface NamedBinding {
   /** Exported name. */
@@ -209,6 +210,7 @@ export class ImportEditor {
   addImport(target: string | undefined, b: Binding, opts: { packageSpec?: string; hint?: { spec: string; resolved: string }; order?: number } = {}): void {
     if (target === this.file) return;
     if (target !== undefined && this.hasImport(target, b)) return;
+    if (target === undefined && opts.packageSpec !== undefined && this.mergePackageImport(opts.packageSpec, b)) return;
     const typeOnly = b.kind === "named" && b.typeOnly;
     if (target !== undefined && b.kind === "named") {
       const existing = this.existingImport(target, typeOnly);
@@ -229,6 +231,26 @@ export class ImportEditor {
     if (b.kind === "default") nd.defaultName = b.local;
     else if (b.kind === "namespace") nd.namespace = b.local;
     else nd.named.push({ name: b.name, ...(b.alias ? { alias: b.alias } : {}), typeOnly: b.typeOnly });
+  }
+
+  /** For package imports: skip when already imported, or merge into an existing import of that package. */
+  private mergePackageImport(spec: string, b: Binding): boolean {
+    for (const st of this.sf.statements) {
+      if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== spec || !st.importClause) continue;
+      const s = this.importState(st);
+      if (b.kind === "default" && s.defaultName === b.local) return true;
+      if (b.kind === "namespace" && s.namespace === b.local) return true;
+      if (b.kind === "named") {
+        if (s.named.some((n) => n.name === b.name && n.alias === b.alias)) return true;
+        const nb = st.importClause.namedBindings;
+        if ((!nb || ts.isNamedImports(nb)) && !(st.importClause.isTypeOnly && !b.typeOnly)) {
+          s.named.push({ name: b.name, ...(b.alias ? { alias: b.alias } : {}), typeOnly: b.typeOnly && !st.importClause.isTypeOnly });
+          s.touched = true;
+          return true;
+        }
+      }
+    }
+    return this.added.some((a) => a.spec === spec && (b.kind === "named" ? a.named.some((n) => n.name === b.name && n.alias === b.alias) : b.kind === "default" ? a.defaultName === b.local : a.namespace === b.local));
   }
 
   /** Re-export a name from `target`, merging into an existing `export { … } from` of that module. */
@@ -263,9 +285,20 @@ export class ImportEditor {
     return first && !first.getText(this.sf).trimEnd().endsWith(";") ? "" : ";";
   }
 
+  /** Whether this file writes `{a, b}` (no spaces inside braces) rather than `{ a, b }`. */
+  private tightBraces(): boolean {
+    for (const st of this.sf.statements) {
+      if (!ts.isImportDeclaration(st) && !ts.isExportDeclaration(st)) continue;
+      const nb = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : st.exportClause;
+      if (nb && (ts.isNamedImports(nb) || ts.isNamedExports(nb)) && !nb.getText(this.sf).includes("\n")) return /^\{\S/.test(nb.getText(this.sf));
+    }
+    return false;
+  }
+
   private namedText(named: NamedBinding[], multiline: boolean): string {
     const parts = named.map((n) => `${n.typeOnly ? "type " : ""}${n.name}${n.alias ? ` as ${n.alias}` : ""}`);
-    return multiline ? `{\n${parts.map((p) => `  ${p},`).join("\n")}\n}` : `{ ${parts.join(", ")} }`;
+    if (multiline) return `{\n${parts.map((p) => `  ${p},`).join("\n")}\n}`;
+    return this.tightBraces() ? `{${parts.join(", ")}}` : `{ ${parts.join(", ")} }`;
   }
 
   /** All edits for this file (to be combined with other edits on the same snapshot). */
@@ -324,27 +357,28 @@ export class ImportEditor {
       } else if (lastImport) {
         out.push({ start: lastImport.end, end: lastImport.end, text: `\n${lines.join("\n")}` });
       } else {
-        const first = this.sf.statements[0];
         const at = firstStatementInsertPoint(this.sf);
-        out.push({ start: at, end: at, text: `${lines.join("\n")}\n${first ? "\n" : ""}` });
+        const afterPrologue = prologueEnd(this.sf) > 0 && at === this.sf.statements[prologueEnd(this.sf) - 1]!.end;
+        const hasCode = this.sf.statements.length > prologueEnd(this.sf);
+        out.push({ start: at, end: at, text: afterPrologue ? `\n\n${lines.join("\n")}` : `${lines.join("\n")}\n${hasCode ? "\n" : ""}` });
       }
     }
     return out;
   }
 }
 
-/** Where to insert the first import of a file without imports: before the first statement (and its doc). */
+/**
+ * Where to insert the first import of a file without imports: after the directive prologue
+ * (`"use client"`), and after the file header comments, but above the first statement's own
+ * comments.
+ */
 function firstStatementInsertPoint(sf: ts.SourceFile): number {
-  const first = sf.statements[0];
-  if (!first) return 0;
-  const ranges = ts.getLeadingCommentRanges(sf.text, first.getFullStart()) ?? [];
-  // Keep a file header (comment block followed by a blank line) above the imports.
-  let pos = first.getStart(sf);
-  for (let i = ranges.length - 1; i >= 0; i--) {
-    const r = ranges[i]!;
-    const between = sf.text.slice(r.end, pos);
-    if (/\n\s*\n/.test(between)) break;
-    pos = r.pos;
+  const i = prologueEnd(sf);
+  const next = sf.statements[i];
+  if (!next) {
+    const last = sf.statements[i - 1];
+    return last ? last.end : sf.text.length;
   }
-  return pos;
+  if (i > 0) return sf.statements[i - 1]!.end;
+  return attachedCommentStart(sf, next);
 }

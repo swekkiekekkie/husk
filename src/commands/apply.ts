@@ -9,6 +9,7 @@ import { residualReferences } from "../apply/residual.ts";
 import { verifyTypes, type VerifyMode } from "../apply/verify.ts";
 import { Workspace } from "../engine/workspace.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
+import { runHooks } from "../project/hooks.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { scanSources } from "../project/scan.ts";
 import { unifiedDiff } from "../util/unidiff.ts";
@@ -75,9 +76,14 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
   }
   result.diff = workspaceDiff(ws);
   result.diagnostics.push(...residualReferences(ws, plan, cfg));
-  if (opts.verify) {
-    const v = verifyTypes(ws, { tsconfig: cfg.tsconfig, sources: await scanSources(cfg), mode: opts.verify });
+  if (opts.verify || report.structuralRenames) {
+    const v = verifyTypes(ws, { tsconfig: cfg.tsconfig, sources: await scanSources(cfg), mode: opts.verify ?? "affected" });
     if (v.length > 0) {
+      if (!opts.verify && report.structuralRenames) {
+        // Explain why husk checked although --verify wasn't asked for.
+        v[0]!.message = `renaming ${report.structuralRenames.join(", ")} did not reach every object literal of that shape (TypeScript cannot follow all structural uses, e.g. through generics or Promises), so ${v[0]!.message.replace(/^the refactor would /, "it would ")}`;
+        v[0]!.fix = "keep the member's name, or rename it by hand: the object literals listed above need the new name as well";
+      }
       result.diagnostics.push(...v);
       result.exitCode = EXIT.verifyFailed;
       return result;
@@ -119,5 +125,6 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
   // The outlines now describe the new code: regenerate them (all edits are applied).
   const o = await runOutline(cfg, { force: true });
   result.diagnostics.push(...o.diagnostics);
+  result.diagnostics.push(...runHooks(cfg, "postApply", [...new Set([...result.written, ...result.renamed.map((r) => r.to)])].sort()));
   return result;
 }

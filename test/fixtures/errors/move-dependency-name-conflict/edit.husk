@@ -1,0 +1,7 @@
+// @file src/redux.ts
+type Write<T, U> = Omit<T, keyof U> & U;
+
+// @file src/combine.ts
+type Write<T, U> = T & U;
+export type Combined<A, B> = Write<A, B>;
+export type Redux<S> = Write<S, { dispatch: () => void }>;

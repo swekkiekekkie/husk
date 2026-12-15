@@ -1,0 +1,1 @@
+Corpus finding (zustand): renaming an interface property can't reach an object literal that only matches it through generic inference. husk type-checks automatically after structural member renames and refuses, listing the literal, instead of leaving a broken build.

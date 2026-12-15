@@ -1,0 +1,5 @@
+{
+  "closureExempt": {
+    "src/middleware.ts": "its `declare module './vanilla'` augmentation now targets './store', so that outline item's name changes"
+  }
+}

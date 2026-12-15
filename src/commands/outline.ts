@@ -13,6 +13,7 @@ import { parseOutline } from "../outline/parse.ts";
 import { joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
 import { buildBase, type BaseSection } from "../project/base.ts";
 import type { HuskConfig } from "../project/config.ts";
+import { runHooks } from "../project/hooks.ts";
 import { scanOutlines, scanSources } from "../project/scan.ts";
 
 export const EXIT = { ok: 0, planErrors: 1, stale: 2, verifyFailed: 3, usage: 4 } as const;
@@ -20,6 +21,8 @@ export const EXIT = { ok: 0, planErrors: 1, stale: 2, verifyFailed: 3, usage: 4 
 export interface OutlineOptions {
   check?: boolean;
   force?: boolean;
+  /** Run the postOutline hook when outline files changed (default true). */
+  hooks?: boolean;
 }
 
 export interface OutlineResult {
@@ -147,6 +150,9 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
       await rm(join(outRoot, f));
       result.removed.push(f);
     }
+  }
+  if (opts.hooks !== false && (result.written.length > 0 || result.removed.length > 0)) {
+    result.diagnostics.push(...runHooks(cfg, "postOutline", result.written.map((f) => `${cfg.outlineDir}/${f}`)));
   }
   return result;
 }

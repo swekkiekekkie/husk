@@ -1,0 +1,6 @@
+// @file src/a.test.ts
+export const keep = 1;
+
+// @file src/b.test.ts
+export const spy = vi.fn();
+export function makeSpy() {…}

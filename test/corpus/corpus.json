@@ -1,0 +1,9 @@
+{
+  "$comment": "Real-world repos for husk's corpus test and refactor monkey (testing plan L6). Pinned by commit; fetched into .corpus-cache/ (git-ignored). Dependencies are never installed.",
+  "repos": [
+    { "name": "ufo", "url": "https://github.com/unjs/ufo.git", "sha": "f06c800d0c59f2a4a1b9ba65eb6cb61a84419be6", "include": ["src/**/*.ts", "test/**/*.ts"] },
+    { "name": "ky", "url": "https://github.com/sindresorhus/ky.git", "sha": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a", "include": ["source/**/*.ts", "test/**/*.ts"] },
+    { "name": "zustand", "url": "https://github.com/pmndrs/zustand.git", "sha": "e76346b36c1e29e4de747996748fda3b22cda6d9", "include": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"] },
+    { "name": "hono", "url": "https://github.com/honojs/hono.git", "sha": "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6", "include": ["src/**/*.{ts,tsx}"] }
+  ]
+}

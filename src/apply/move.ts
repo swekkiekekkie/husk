@@ -9,7 +9,7 @@ import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
 import { findTopLevel, nodeAt } from "../engine/locate.ts";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
-import { getDoc, hasModifier, bindingIdentifiers } from "../outline/syntax.ts";
+import { attachedCommentStart, bindingIdentifiers, getDoc, hasModifier } from "../outline/syntax.ts";
 import { ImportEditor, resolveSpecifier, type Binding } from "./imports.ts";
 
 export interface MoveRequest {
@@ -54,6 +54,19 @@ function topStatement(node: ts.Node): ts.Statement | undefined {
   return n && n.parent && ts.isSourceFile(n.parent) ? (n as ts.Statement) : undefined;
 }
 
+/**
+ * True when `decl` declares a top-level binding of its module, as opposed to a member, a
+ * property or a local. (Destructuring shorthand `{ value }` resolves to a property symbol.)
+ */
+function isTopLevelDeclaration(decl: ts.Node): boolean {
+  const p = decl.parent;
+  if (!p) return false;
+  if ((ts.isFunctionDeclaration(decl) || ts.isClassDeclaration(decl) || ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl) || ts.isEnumDeclaration(decl) || ts.isModuleDeclaration(decl)) && ts.isSourceFile(p)) return true;
+  let n: ts.Node = decl;
+  while (ts.isBindingElement(n) || ts.isObjectBindingPattern(n) || ts.isArrayBindingPattern(n)) n = n.parent;
+  return ts.isVariableDeclaration(n) && ts.isVariableDeclarationList(n.parent) && ts.isVariableStatement(n.parent.parent) && ts.isSourceFile(n.parent.parent.parent);
+}
+
 function inTypePosition(node: ts.Node): boolean {
   for (let n: ts.Node | undefined = node.parent; n && !ts.isSourceFile(n); n = n.parent) {
     if (ts.isExpressionWithTypeArguments(n) && n.parent && ts.isHeritageClause(n.parent)) {
@@ -79,20 +92,11 @@ function trailingEnd(text: string, end: number): number {
   return ranges && ranges.length > 0 ? ranges[ranges.length - 1]!.end : end;
 }
 
-/** Start of the item including its doc comment and directly attached (no blank line) comments. */
+/** Start of the item including its doc comment and directly attached comments (never the file header). */
 function itemStart(sf: ts.SourceFile, first: ts.Statement): number {
   const doc = getDoc(sf, first);
-  let start = doc ? doc.start : first.getStart(sf);
-  const ranges = ts.getLeadingCommentRanges(sf.text, first.getFullStart()) ?? [];
-  for (let i = ranges.length - 1; i >= 0; i--) {
-    const r = ranges[i]!;
-    if (r.end > start) continue;
-    if (/\n[ \t]*\n/.test(sf.text.slice(r.end, start)) || r.pos === 0) break; // blank line, or the file header
-    start = r.pos;
-  }
-  return start;
+  return Math.min(attachedCommentStart(sf, first), doc ? doc.start : first.getStart(sf));
 }
-
 
 /** Names bound at the top level of a file (declarations and imports). */
 function topLevelNames(sf: ts.SourceFile): Set<string> {
@@ -109,6 +113,16 @@ function topLevelNames(sf: ts.SourceFile): Set<string> {
       out.add(s.name.text);
     } else if (ts.isModuleDeclaration(s) && ts.isIdentifier(s.name)) out.add(s.name.text);
   }
+  return out;
+}
+
+function importLocals(s: ts.ImportDeclaration): Set<string> {
+  const out = new Set<string>();
+  const c = s.importClause;
+  if (c?.name) out.add(c.name.text);
+  const nb = c?.namedBindings;
+  if (nb && ts.isNamespaceImport(nb)) out.add(nb.name.text);
+  if (nb && ts.isNamedImports(nb)) for (const e of nb.elements) out.add(e.name.text);
   return out;
 }
 
@@ -173,6 +187,38 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
     moved.push(m);
     for (const s of symbols) bySymbol.set(s, m);
   }
+  for (const m of moved) {
+    const first = m.statements[0]!;
+    // F1: `let`/`var` that other code assigns to can't become an import (imports are read-only).
+    if (ts.isVariableStatement(first) && !(first.declarationList.flags & ts.NodeFlags.Const)) {
+      for (const id of first.declarationList.declarations.flatMap((d) => bindingIdentifiers(d.name))) {
+        const writes = (ws.service.getReferencesAtPosition(ws.abs(m.req.file), id.getStart(m.sf)) ?? []).filter((r) => r.isWriteAccess && !(ws.rel(r.fileName) === m.req.file && r.textSpan.start >= m.start && r.textSpan.start < m.end));
+        if (writes.length > 0) {
+          const w = writes[0]!;
+          fail(
+            "move-mutable-binding",
+            `${id.text} is reassigned outside its declaration (${ws.rel(w.fileName)}); moving it would turn that assignment into an assignment to an import`,
+            m.req.file,
+            "keep it where it is, or move the code that assigns it along with it",
+          );
+        }
+      }
+    }
+    // F6: JSX needs a JSX-capable file and project.
+    let hasJsx = false;
+    const findJsx = (n: ts.Node): void => {
+      if (hasJsx) return;
+      if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxFragment(n)) hasJsx = true;
+      else ts.forEachChild(n, findJsx);
+    };
+    m.statements.forEach(findJsx);
+    if (hasJsx && /\.(ts|mts|cts)$/.test(m.req.to)) {
+      fail("move-jsx-target", `${m.req.label} contains JSX, which ${m.req.to} cannot hold`, m.req.to, `move it to a .tsx file instead (e.g. ${m.req.to.replace(/\.(m|c)?ts$/, ".tsx")})`);
+    }
+    if (/\.(tsx|jsx)$/.test(m.req.to) && !/\.(tsx|jsx)$/.test(m.req.file) && ws.options.jsx === undefined) {
+      fail("move-jsx-target", `${m.req.to} is a JSX file, but the project's tsconfig doesn't enable JSX`, m.req.to, "move it to a .ts file instead");
+    }
+  }
   if (result.diagnostics.length > 0) return result;
   const within = (m: Moved, node: ts.Node) => node.getSourceFile() === m.sf && node.getStart(m.sf) >= m.start && node.end <= m.end;
   const movedFrom = (file: string) => moved.filter((m) => m.req.file === file);
@@ -201,7 +247,7 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
               const other = bySymbol.get(sym);
               if (ts.isImportSpecifier(decl) || ts.isImportClause(decl) || ts.isNamespaceImport(decl)) m.deps.set(sym, { kind: "import", binding: decl, valueUse });
               else if (other) m.deps.set(sym, { kind: "moved", moved: other, name: sym.name, valueUse });
-              else if (st && !ts.isImportDeclaration(st) && !ts.isImportEqualsDeclaration(st)) m.deps.set(sym, { kind: "local", statement: st, name: sym.name, valueUse });
+              else if (st && isTopLevelDeclaration(decl) && !ts.isImportDeclaration(st) && !ts.isImportEqualsDeclaration(st)) m.deps.set(sym, { kind: "local", statement: st, name: sym.name, valueUse });
             }
           }
         }
@@ -248,7 +294,12 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
             : { kind: "named", name: (dep.binding.propertyName ?? dep.binding.name).text, ...(dep.binding.propertyName ? { alias: dep.binding.name.text } : {}), typeOnly: dep.binding.isTypeOnly || clauseTypeOnly };
         const resolved = resolveSpecifier(ws, m.req.file, spec);
         const order = decl.getStart(m.sf);
-        if (resolved === undefined) editor(T).addImport(undefined, b, { packageSpec: spec, order });
+        // The imported declaration may itself be moving in this batch: import it from its new home.
+        const aliasSym = checker.getSymbolAtLocation(ts.isImportClause(dep.binding) ? dep.binding.name! : dep.binding.name);
+        const target = aliasSym && aliasSym.flags & ts.SymbolFlags.Alias ? bySymbol.get(checker.getAliasedSymbol(aliasSym)) : undefined;
+        if (target) {
+          if (target.req.to !== T) editor(T).addImport(target.req.to, b, { hint: { spec, resolved: resolved ?? target.req.file }, order });
+        } else if (resolved === undefined) editor(T).addImport(undefined, b, { packageSpec: spec, order });
         else if (resolved !== T) editor(T).addImport(resolved, b, { hint: { spec, resolved }, order });
       } else if (dep.kind === "local") {
         ensureExported(m.req.file, dep.statement, dep.name, `moved ${m.req.name} (now in ${T}) uses it`);
@@ -261,6 +312,38 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
         }
         editor(T).addImport(dep.moved.req.to, dep.moved.isDefault ? { kind: "default", local: dep.name } : { kind: "named", name: dep.name, typeOnly: !dep.valueUse && dep.moved.isType });
       }
+    }
+  }
+
+  // Names the moved code brings along (imports, and declarations it now imports from elsewhere)
+  // must not clash with the target's own names.
+  for (const m of moved) {
+    const T = m.req.to;
+    const existing = topLevelNames(sfOf(T));
+    for (const dep of m.deps.values()) {
+      if (dep.kind === "local" || (dep.kind === "moved" && dep.moved.req.to !== T)) {
+        const own = movedFrom(T).some((o) => o.names.includes(dep.name));
+        const importsIt = sfOf(T).statements.some((s) => ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && resolveSpecifier(ws, T, s.moduleSpecifier.text) === (dep.kind === "local" ? m.req.file : dep.moved.req.file) && importLocals(s).has(dep.name));
+        if (existing.has(dep.name) && !own && !importsIt) {
+          fail("move-name-conflict", `${m.req.label} uses ${dep.name} from ${dep.kind === "local" ? m.req.file : dep.moved.req.to}, but ${T} already has a different ${dep.name}`, T, "rename one of them first");
+        }
+        continue;
+      }
+      if (dep.kind !== "import") continue;
+      const local = (ts.isImportClause(dep.binding) ? dep.binding.name! : dep.binding.name).text;
+      if (!existing.has(local)) continue;
+      const decl = (ts.isImportClause(dep.binding) ? dep.binding.parent : ts.isNamespaceImport(dep.binding) ? dep.binding.parent.parent : dep.binding.parent.parent.parent) as ts.ImportDeclaration;
+      const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
+      const resolved = resolveSpecifier(ws, m.req.file, spec);
+      // Fine if the target imports the very same thing already.
+      const same = sfOf(T).statements.some(
+        (s) =>
+          ts.isImportDeclaration(s) &&
+          ts.isStringLiteral(s.moduleSpecifier) &&
+          (resolved !== undefined ? resolveSpecifier(ws, T, s.moduleSpecifier.text) === resolved : s.moduleSpecifier.text === spec) &&
+          importLocals(s).has(local),
+      );
+      if (!same) fail("move-name-conflict", `${m.req.label} uses ${local}, but ${T} already has a different ${local}`, T, `rename one of them first`);
     }
   }
 
@@ -308,9 +391,17 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
         const decl = (ts.isImportClause(p) ? p.parent : p.parent.parent.parent) as ts.ImportDeclaration;
         const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
         if (resolveSpecifier(ws, F, spec) !== S) continue; // imported through a barrel: the barrel is rewired instead
+        // A default import refers to the module's default export; it only follows the move when
+        // the moved declaration IS that default export (not e.g. `export default name;` left behind).
+        if (ts.isImportClause(p) && !m.isDefault) continue;
         const local = ts.isImportClause(p) ? p.name!.text : p.name.text;
         editor(F).removeImport(decl, local);
         if (F === T) continue;
+        // If everything in F that used this import moves away in this batch, don't re-add it.
+        const uses = (ws.service.findReferences(r.fileName, (ts.isImportClause(p) ? p.name! : p.name).getStart(sfF)) ?? [])
+          .flatMap((x) => x.references)
+          .filter((x) => ws.rel(x.fileName) === F && !x.isDefinition && !inAnyMoved(nodeAt(sfF, x.textSpan.start)));
+        if (uses.length === 0) continue;
         const typeOnly = ts.isImportSpecifier(p) ? p.isTypeOnly || !!decl.importClause?.isTypeOnly : false;
         const b: Binding = ts.isImportClause(p) ? { kind: "default", local } : { kind: "named", name: (p.propertyName ?? p.name).text, ...(p.propertyName ? { alias: p.name.text } : {}), typeOnly };
         editor(F).addImport(T, b, { hint: { spec, resolved: S } });
@@ -318,6 +409,7 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
         if (handledSpecifiers.has(p)) continue;
         handledSpecifiers.add(p);
         const decl = p.parent.parent;
+        if ((p.propertyName ?? p.name).getText(sfF) === "default" && !m.isDefault) continue;
         if (!decl.moduleSpecifier) {
           if (F === S) listRemovals.set(decl, new Set([...(listRemovals.get(decl) ?? []), (p.propertyName ?? p.name).getText(sfF)]));
           continue;
@@ -409,6 +501,26 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
         const decl = (ts.isImportClause(dep.binding) ? dep.binding.parent : ts.isNamespaceImport(dep.binding) ? dep.binding.parent.parent : dep.binding.parent.parent.parent) as ts.ImportDeclaration;
         editor(m.req.file).removeImport(decl, nameNode.text);
       }
+    }
+  }
+
+  // Moving across a `// @ts-nocheck` boundary changes whether the code is type-checked at all.
+  const noCheck = (file: string) => {
+    const sf = sfOf(file);
+    const head = sf.statements[0] ? sf.text.slice(0, sf.statements[0].getStart(sf)) : sf.text;
+    return /\/\/\s*@ts-nocheck\b/.test(head);
+  };
+  for (const m of moved) {
+    const from = noCheck(m.req.file);
+    const to = noCheck(m.req.to);
+    if (from !== to) {
+      warn(
+        "ts-nocheck-boundary",
+        from
+          ? `${m.req.name} moves out of ${m.req.file}, which has // @ts-nocheck, into ${m.req.to}, where it will be type-checked for the first time`
+          : `${m.req.name} moves into ${m.req.to}, which has // @ts-nocheck, so it will no longer be type-checked`,
+        m.req.to,
+      );
     }
   }
 

@@ -1,0 +1,4 @@
+husk plan: 3 ops, 0 errors, 0 warnings
+  move         src/a.ts:value → src/nocheck.ts
+  move         src/a.ts:label → src/client.ts
+  move         src/nocheck.ts:first → src/moved.ts

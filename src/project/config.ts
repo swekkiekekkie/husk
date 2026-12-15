@@ -21,6 +21,8 @@ export interface HuskConfig {
   strict: boolean;
   /** Globs of files whose path is meaningful (e.g. framework routes): never renamed, default export never moved out. */
   pinnedFiles: string[];
+  /** Shell commands run after husk changes files (see src/project/hooks.ts). */
+  hooks: { postApply: string[]; postOutline: string[] };
 }
 
 export const CONFIG_FILE = "husk.config.json";
@@ -55,7 +57,7 @@ export function loadConfig(from: string): HuskConfig {
 }
 
 export function resolveConfig(root: string, raw: Record<string, unknown>): HuskConfig {
-  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "pinnedFiles", "$schema"]);
+  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "pinnedFiles", "hooks", "$schema"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) throw new ConfigError(`${CONFIG_FILE}: unknown option "${k}"`);
 
   const mode = raw.mode ?? "committed";
@@ -83,6 +85,15 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
   };
   for (const k of Object.keys(evalRaw)) if (k !== "effectOrder" && k !== "crossModule") throw new ConfigError(`${CONFIG_FILE}: unknown option "evalOrder.${k}"`);
   if (raw.strict !== undefined && typeof raw.strict !== "boolean") throw new ConfigError(`${CONFIG_FILE}: "strict" must be true or false`);
+  const hooksRaw = (raw.hooks ?? {}) as Record<string, unknown>;
+  for (const k of Object.keys(hooksRaw)) if (k !== "postApply" && k !== "postOutline") throw new ConfigError(`${CONFIG_FILE}: unknown hook "hooks.${k}" (known: postApply, postOutline)`);
+  const hook = (k: string): string[] => {
+    const v = hooksRaw[k];
+    if (v === undefined || v === null) return [];
+    if (typeof v === "string") return [v];
+    if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v as string[];
+    throw new ConfigError(`${CONFIG_FILE}: "hooks.${k}" must be a command string or an array of command strings`);
+  };
   return {
     root,
     tsconfig: (raw.tsconfig as string | undefined) ?? "tsconfig.json",
@@ -96,5 +107,6 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     evalOrder: { effectOrder: level("effectOrder"), crossModule: level("crossModule") },
     strict: (raw.strict as boolean | undefined) ?? true,
     pinnedFiles: strings("pinnedFiles", []),
+    hooks: { postApply: hook("postApply"), postOutline: hook("postOutline") },
   };
 }

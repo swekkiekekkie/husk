@@ -1,0 +1,2 @@
+src/a.ts error move-mutable-binding: server is reassigned outside its declaration (src/a.ts); moving it would turn that assignment into an assignment to an import
+  fix: keep it where it is, or move the code that assigns it along with it

@@ -1,0 +1,5 @@
+{
+  "closureExempt": {
+    "run.ts": "run.ts imports URLish from ./src/url, and that import is rewired to ./src/urlish"
+  }
+}

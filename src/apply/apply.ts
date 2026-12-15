@@ -15,11 +15,18 @@ import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
 import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
 import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
 import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
+import { resolveSpecifier, specifierFor } from "./imports.ts";
 import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 
 export interface ApplyReport {
   diagnostics: Diagnostic[];
+  /**
+   * Set when the result must be type-checked even without --verify: renaming members of
+   * interfaces or type literals, which TypeScript can't follow into every structurally typed
+   * object literal (e.g. one returned through a generic or a Promise).
+   */
+  structuralRenames?: string[];
   /** One line per op that was applied, e.g. "rename src/a.ts:foo → bar (12 refs)". */
   applied: string[];
 }
@@ -104,7 +111,12 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
     }
     const changes = ws.service.getEditsForFileRename(ws.abs(op.from), ws.abs(op.to), ts.getDefaultFormatCodeSettings("\n"), {});
     ws.applyFileChanges(changes);
+    const remaining = remainingModuleReferences(ws, op.from);
     ws.renameFile(op.from, op.to);
+    for (const [file, specs] of remaining) {
+      const f = file === op.from ? op.to : file;
+      ws.edit(f, specs.map((x) => ({ start: x.start, end: x.end, text: `${x.quote}${specifierFor(ws, f, op.to, { spec: x.spec, resolved: op.from })}${x.quote}` })));
+    }
     ids.renameFile(op.from, op.to);
     report.applied.push(`file    ${op.from} → ${op.to}${changes.length > 0 ? ` (${changes.length} file(s) updated)` : ""}`);
   }
@@ -133,7 +145,18 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
         fail("cannot-rename", `cannot find member ${memberRef(op.owner, op.member, op.static)} in ${file}`, file);
         continue;
       }
+      const external = externalContract(ws, c, op.member, op.static);
+      if (external) {
+        fail(
+          "cannot-rename",
+          `cannot rename ${op.file}:${memberRef(op.owner, op.member, op.static)}: it implements or overrides ${external}, which is declared outside the project, so renaming it would break that contract`,
+          file,
+          "keep the member's name",
+        );
+        continue;
+      }
       requests.push({ file, pos: nameNode.getStart(sf), from: op.member, to: op.to, kind: "member", label: `${op.file}:${memberRef(op.owner, op.member, op.static)}`, containerPos: c.name!.getStart(sf), isStatic: op.static });
+      if (ts.isInterfaceDeclaration(c) || ts.isTypeAliasDeclaration(c)) (report.structuralRenames ??= []).push(`${op.owner}.${op.member}`);
       after.push(() => ids.renameMember(op.file, op.owner, op.static, op.member, op.to));
     } else {
       const member = op.member === undefined ? undefined : { name: op.member, static: op.static ?? false };
@@ -343,6 +366,70 @@ function propagateParamRenames(ws: Workspace, ops: Op[], ids: Identities, report
         note(`all overloads of ${op0.owner} now call parameter ${index + 1} ${target}, so the implementation's ${p.name.text} is renamed too`, file);
       }
     }
+  }
+  return out;
+}
+
+/**
+ * A member that implements or overrides a member of an EXTERNAL type (TypeScript's lib, a
+ * dependency) can't be renamed: the rename can't reach the other side. Returns that member's
+ * description, or undefined.
+ */
+function externalContract(ws: Workspace, c: ts.Statement, member: string, isStatic: boolean): string | undefined {
+  if (isStatic || !(ts.isClassDeclaration(c) || ts.isInterfaceDeclaration(c))) return undefined;
+  const program = ws.program();
+  const checker = program.getTypeChecker();
+  const isExternal = (sf: ts.SourceFile) => program.isSourceFileDefaultLibrary(sf) || sf.fileName.includes("/node_modules/") || !ws.rel(sf.fileName) || ws.rel(sf.fileName).startsWith("..");
+  // Walk the whole inheritance chain: an in-project base class may itself override a lib member.
+  const seen = new Set<ts.Node>();
+  const walk = (decl: ts.ClassLikeDeclaration | ts.InterfaceDeclaration): string | undefined => {
+    if (seen.has(decl)) return undefined;
+    seen.add(decl);
+    for (const h of decl.heritageClauses ?? []) {
+      for (const t of h.types) {
+        const type = checker.getTypeAtLocation(t);
+        const prop = type.getProperty(member);
+        const ext = prop?.declarations?.find((d) => isExternal(d.getSourceFile()));
+        if (ext) return `${t.expression.getText()}.${member} (${ws.rel(ext.getSourceFile().fileName).replace(/^.*node_modules\//, "")})`;
+        for (const d of type.getSymbol()?.declarations ?? []) {
+          if ((ts.isClassLike(d) || ts.isInterfaceDeclaration(d)) && !isExternal(d.getSourceFile())) {
+            const found = walk(d);
+            if (found) return found;
+          }
+        }
+      }
+    }
+    return undefined;
+  };
+  return walk(c);
+}
+
+/**
+ * Module references that still resolve to `file` after TypeScript's own file-rename edits, which
+ * miss some forms: `declare module "<spec>"` augmentations, and specifiers written with an explicit
+ * `.ts` extension. Covers imports, re-exports, `declare module`, `import()` / `import("…")` types and
+ * `import x = require("…")`. Returns, per file, the string literal spans to rewrite.
+ */
+function remainingModuleReferences(ws: Workspace, file: string): Map<string, Array<{ start: number; end: number; spec: string; quote: string }>> {
+  const out = new Map<string, Array<{ start: number; end: number; spec: string; quote: string }>>();
+  for (const sf of ws.program().getSourceFiles()) {
+    if (sf.fileName.includes("/node_modules/")) continue;
+    const rel = ws.rel(sf.fileName);
+    if (rel.startsWith("..")) continue;
+    const add = (lit: ts.Node) => {
+      if (!ts.isStringLiteralLike(lit) || resolveSpecifier(ws, rel, lit.text) !== file) return;
+      const start = lit.getStart(sf);
+      out.set(rel, [...(out.get(rel) ?? []), { start, end: lit.end, spec: lit.text, quote: sf.text[start] === "'" ? "'" : '"' }]);
+    };
+    const visit = (n: ts.Node): void => {
+      if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) add(n.name);
+      else if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) add(n.moduleSpecifier);
+      else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
+      else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) add(n.argument.literal);
+      else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0]) add(n.arguments[0]);
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
   }
   return out;
 }

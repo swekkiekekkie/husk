@@ -1,0 +1,6 @@
+// @file src/index.ts
+function create() {…}
+export default client;
+
+// @file src/client.ts
+const client = create();

@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  move         src/parse.ts:parseHost → src/host.ts
+  move         src/url.ts:URLish → src/urlish.ts

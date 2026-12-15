@@ -1,0 +1,7 @@
+// @file src/a.ts
+export interface Stored {
+  value[was state]: number;
+}
+function make<T>(f: () => T): T {…}
+export const direct: Stored = { state: 1 };
+export const inferred: Stored = make(() => ({ state: 2 }));

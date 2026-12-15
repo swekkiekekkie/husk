@@ -1,0 +1,2 @@
+src/combine.ts error move-name-conflict: src/redux.ts:Redux uses Write from src/redux.ts, but src/combine.ts already has a different Write
+  fix: rename one of them first

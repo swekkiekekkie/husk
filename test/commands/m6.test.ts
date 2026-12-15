@@ -147,6 +147,18 @@ describe("rename / mv / reorder (outline edits)", () => {
     expect(await ops(p.cfg)).toEqual(["rename src/a.ts:getUser → loadUser"]);
   });
 
+  test("rename an overloaded function renames every overload signature (corpus finding)", async () => {
+    const p = project({ "src/o.ts": "export function f(a: string): string;\nexport function f(a: number): number;\nexport function f(a: any) {\n  return a;\n}\n" });
+    await runRename(p.cfg, "src/o.ts#f", "g");
+    expect(p.outline()).toContain("export function g[was f](a: string): string;\nexport function g(a: number): number;");
+    expect(await ops(p.cfg)).toEqual(["rename src/o.ts:f → g"]);
+  });
+
+  test("augmentations can't be renamed (corpus finding)", async () => {
+    const p = project({ "src/g.ts": "export {};\ndeclare global {\n  var x: number;\n}\n" });
+    await expect(runRename(p.cfg, "src/g.ts#global", "y")).rejects.toThrow("is a `declare global` / `declare module \"…\"` augmentation");
+  });
+
   test("rename a member; getter and setter together", async () => {
     const p = project(files);
     await runRename(p.cfg, "src/a.ts#Box.value", "amount");
@@ -224,7 +236,7 @@ describe("init", () => {
 });
 
 describe("cli", () => {
-  const cli = join(import.meta.dirname, "../../src/cli/main.ts");
+  const cli = join(import.meta.dirname, "../../src/cli/bin.ts");
   test("--verify=full is accepted; edit commands print the plan", () => {
     const p = project({ "src/a.ts": "export function f() {\n  return 1;\n}\n" });
     writeFileSync(join(p.root, "husk.config.json"), '{ "layout": "single" }');
@@ -235,5 +247,45 @@ describe("cli", () => {
     expect(run("apply", "--verify=full", "--force").status).toBe(0);
     expect(run("rename", "src/a.ts#zzz", "q").stderr).toBe("error: src/a.ts has no top-level zzz in the outline (it has: g)\n");
     expect(run("show").status).toBe(EXIT.planErrors);
+  });
+});
+
+describe("hooks", () => {
+  const files = { "src/a.ts": "/** Old doc. */\nexport function f() {\n  return 1;\n}\n", "src/b.ts": 'import { f } from "./a";\nexport const x = f();\n' };
+
+  test("postApply runs after apply with the changed files; not on --dry-run", async () => {
+    const p = project(files, { hooks: { postApply: ["echo {files} > hook-args.txt", 'printf "%s" "$HUSK_FILES" > hook-env.txt'] } });
+    await runOutline(p.cfg);
+    p.editOutline((t) => t.replace("/** Old doc. */", "/** New doc. */").replace("function f(", "function g[was f]("));
+    await runApply(p.cfg, { dryRun: true });
+    expect(existsSync(join(p.root, "hook-args.txt"))).toBe(false);
+    const r = await runApply(p.cfg, { force: true });
+    expect(r.exitCode).toBe(EXIT.ok);
+    expect(p.read("hook-args.txt")).toBe("src/a.ts src/b.ts\n");
+    expect(p.read("hook-env.txt")).toBe("src/a.ts\nsrc/b.ts");
+  });
+
+  test("a failing hook is a warning: the refactor itself was applied", async () => {
+    const p = project(files, { hooks: { postApply: "exit 3" } });
+    await runOutline(p.cfg);
+    p.editOutline((t) => t.replace("function f(", "function g[was f]("));
+    const r = await runApply(p.cfg, { force: true });
+    expect(r.exitCode).toBe(EXIT.ok);
+    expect(r.diagnostics.find((d) => d.code === "hook-failed")?.message).toContain("the postApply hook `exit 3` failed (exit code 3)");
+    expect(p.read("src/a.ts")).toContain("function g(");
+  });
+
+  test("postOutline runs only when outline files changed", async () => {
+    const p = project(files, { hooks: { postOutline: "echo run >> outline-hook.txt" } });
+    await runOutline(p.cfg);
+    await runOutline(p.cfg); // nothing changed
+    expect(p.read("outline-hook.txt")).toBe("run\n");
+    await runOutline(p.cfg, { check: true });
+    expect(p.read("outline-hook.txt")).toBe("run\n");
+  });
+
+  test("configuration is validated", () => {
+    expect(() => resolveConfig("/x", { hooks: { preApply: "x" } })).toThrow('unknown hook "hooks.preApply"');
+    expect(() => resolveConfig("/x", { hooks: { postApply: 3 } })).toThrow('"hooks.postApply" must be a command string or an array of command strings');
   });
 });

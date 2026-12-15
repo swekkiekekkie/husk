@@ -1,1 +1,1 @@
-{ "mode": "ephemeral", "exclude": ["test/samples/**", "test/fixtures/**"] }
+{ "mode": "ephemeral", "exclude": ["test/samples/**", "test/fixtures/**", ".corpus-cache/**"] }

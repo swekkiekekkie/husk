@@ -1,11 +1,26 @@
 {
-  "name": "husk",
-  "version": "0.0.0",
-  "description": "Refactor JS/TS codebases by editing a compact, body-free outline of the code.",
-  "type": "module",
+  "name": "husk-refactor",
+  "version": "0.1.0",
+  "description": "Restructure JavaScript and TypeScript codebases by editing a compact outline of the code: move, rename and reorder declarations and files, with imports rewired automatically. Built for AI coding agents and humans.",
+  "keywords": [
+    "refactoring",
+    "refactor",
+    "typescript",
+    "javascript",
+    "codemod",
+    "rename",
+    "move",
+    "imports",
+    "outline",
+    "ai",
+    "llm",
+    "agents",
+    "cli"
+  ],
   "license": "MIT",
+  "type": "module",
   "bin": {
-    "husk": "./dist/cli/main.js"
+    "husk": "./dist/cli/bin.js"
   },
   "files": [
     "dist"
@@ -14,11 +29,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "husk": "node src/cli/main.ts"
+    "husk": "node src/cli/bin.ts",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build",
+    "corpus": "node test/corpus/run.ts"
   },
   "dependencies": {
     "typescript": "6.0.3"

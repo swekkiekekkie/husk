@@ -1,0 +1,1 @@
+Corpus finding (zustand): TypeScript's file-rename edits miss imports written with an explicit `.ts` extension and `declare module` augmentations; husk updates both, keeping each one's style (extension, quotes).

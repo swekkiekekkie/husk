@@ -1,0 +1,13 @@
+// @file src/parse.ts
+export const other = 1;
+
+// @file src/url.ts
+export const keep = 1;
+
+// @file src/host.ts
+export function parseHost(s: string) {…}
+
+// @file src/urlish.ts
+export class URLish {
+  host(s: string) {…}
+}

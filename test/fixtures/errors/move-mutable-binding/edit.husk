@@ -1,0 +1,5 @@
+// @file src/a.ts
+export function start() {…}
+
+// @file src/state.ts
+export let server: string | undefined;

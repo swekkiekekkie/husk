@@ -1,0 +1,13 @@
+// @file src/nocheck.ts
+export const second = first + 1;
+export const value = helper();
+
+// @file src/a.ts
+
+// @file src/client.ts
+"use client";
+export const ui = 1;
+export const label = "x";
+
+// @file src/moved.ts
+const first = 1;

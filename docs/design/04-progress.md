@@ -2,6 +2,93 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — Reading and documentation focus, hooks (M7, part 3), branch `m7-docs`
+
+- Owner's request: stress that outlines are also a compact way to **read** a codebase (one `.dir.husk` = a whole directory without implementation details), and how outlines help **edit rich documentation**.
+- **README** reframed around three roles: map of the codebase, refactoring tool, documentation editor. It includes a real `apply.dir.husk` excerpt (husk's `src/apply/`: 9 files, 2,061 lines → 344 outline lines).
+- New guide pages: `docs/reading.md`, `docs/documentation.md`. Getting started, AI agents (the paste-in block now starts with "read the outlines first"), configuration, commands, diagnostics, limitations and the changelog were updated.
+- **Hooks implemented** (they existed only in the design): `hooks.postApply` and `hooks.postOutline` in `husk.config.json`.
+  - A hook is a command string or an array of commands.
+  - `{files}` is replaced by the changed files; they're also in `HUSK_FILES`.
+  - Output goes to stderr; hooks are skipped on `--dry-run` and `--check`.
+  - A failure is a `hook-failed` warning.
+
+  Four tests.
+- The documentation page's example (doc edits on a function and a method, then a `postApply` hook) was run for real, and its output matches the page.
+- Found while writing: **file-level doc comments** (a module overview before the imports) aren't shown in outlines. Documented as a limitation; a candidate follow-up.
+
+## 2026-12-15 — Real-world corpus and refactor monkey (M7, part 2), branch `m7-docs`
+
+**Built:** `test/corpus/run.ts` (`pnpm corpus`), testing plan L6. Four open-source repos pinned by commit in `test/corpus/corpus.json`, fetched into `.corpus-cache/` and never `npm install`ed:
+
+| Repo | Files | Character | Outline size vs source |
+|---|---|---|---|
+| ufo | 21 | small ESM library | 26% |
+| ky | 78 | ESM library with `.js` specifiers, `@ts-expect-error`, classes | 13% |
+| zustand | 31 | React/TSX, `.ts` specifiers, module augmentation, heavy generics | 9% |
+| hono | 268 | large, JSX, many directories | 14% |
+
+Each seed applies three random refactors made with husk's own commands (`rename`, member renames, `mv` to sibling or new files, `reorder`, file renames). It then checks:
+- no crash and no internal error (refusals are fine);
+- no new type errors in the affected files (missing-dependency errors excluded; unresolvable *names* compared by name, not count);
+- an empty plan afterwards.
+
+**Bugs and gaps it found, all fixed, each with a regression fixture** (10 new fixtures, all goldens reviewed):
+
+| Found in | Problem | Fix |
+|---|---|---|
+| ufo | Imports inserted above a `/* eslint-disable */` + `// @ts-nocheck` header disabled the directive. The mover would also have carried the header along with the first declaration. | Header-aware insertion and item start (`attachedCommentStart`, prologue-aware for `"use client"`) |
+| ufo | Two declarations moving in one batch: a copied import pointed at the *old* location of the other moved declaration. | Import dependencies follow moved declarations; no dead re-imports in files that moved everything that used them |
+| ufo | Renaming a member that implements a lib interface (`$URL implements URL`) silently broke the contract. | Refuse (`cannot-rename`), through the whole inheritance chain (ky: `HttpError.name` → `KyError` → `Error.name`) |
+| ufo | Code moved out of a `@ts-nocheck` file gets type-checked for the first time. | Warning `ts-nocheck-boundary` (both directions) |
+| ky | A destructuring shorthand `{ value }` resolved to a *property* symbol, and was treated as a top-level dependency. | Only real top-level declarations count as dependencies |
+| ky | A `let` reassigned elsewhere was moved; the assignment became an assignment to an import. | Refuse (`move-mutable-binding`) |
+| ky | Moving a declaration that's default-exported via a separate `export default x;` rewired default imports to the new file. | Default imports follow only when the moved declaration *is* the default export |
+| zustand | `husk rename` on an overloaded function renamed only the first signature. | Rename every overload line |
+| zustand | A moved test helper duplicated `import { vi } from "vitest"`. | Package imports are deduplicated and merged |
+| zustand | A moved declaration's dependency clashed with the target's own `Write`. | Clash check covers every dependency (`move-name-conflict`) |
+| zustand | **File renames missed `.ts`-extension imports and `declare module` augmentations** (TypeScript's file-rename edits don't cover them). | husk rewrites every remaining module reference itself, keeping each one's style |
+| zustand | JSX moved into a `.ts` file. | Refuse (`move-jsx-target`) |
+| hono | A move into `.tsx` in a project without JSX. | Same check |
+| zustand | **Renaming an interface/type-literal property misses object literals that match only through inference** (generics, Promises), a TypeScript rename limitation. | husk type-checks automatically after structural member renames and refuses, naming the literal |
+
+Style: new imports also mirror `{a}` vs `{ a }` brace spacing.
+
+**Oracle refinements** (noise, not bugs):
+- Errors are only compared within affected files (changed files plus their importers): with dependencies missing, TypeScript's reporting in unrelated files varies with checking order.
+- Missing names are compared by name.
+- Missing-module codes are excluded.
+
+| ky (final sweep) | `husk rename` accepted `declare global { … }` (outline item `global`) and wrote invalid outline syntax; the plan rejected it, so nothing broke | `husk rename` refuses augmentations with a clear message |
+
+**Final numbers with all fixes:** about 600 seeds, 0 unexplained failures.
+- Before the final sweep: ufo 60, ky 90, zustand 150, hono 30, all clean.
+- Final sweep on fresh seeds: zustand 80 clean, ufo 40 clean, ky 50 with 2 failures. Both were the augmentation case above; those seeds apply cleanly after the fix.
+
+## 2026-12-15 — User docs and package polish (M7, part 1), branch `m7-docs`
+
+- **README** and a user guide in `docs/`:
+  - getting started;
+  - the outline format;
+  - command reference;
+  - configuration;
+  - safety;
+  - using husk with AI agents, including a ready-to-paste instruction block for `CLAUDE.md` / `AGENTS.md`;
+  - diagnostics reference, covering every code;
+  - editor setup;
+  - limitations and FAQ.
+
+  The design documents moved to `docs/design/`.
+- **Every example output in the README was produced by running husk** on a demo project (`utils.ts` split by topic: a 12-line outline edit vs 42 changed lines across 5 files), and the opening example was re-run to confirm its exact output. All relative links and anchors were checked by a script.
+- **Docs fact-check found one wrong claim, in husk's favour:** renaming a base-class method *does* rename subclass overrides, and an interface member rename reaches implementing classes (TS rename semantics). Fixed in the docs before publishing.
+- **Package:**
+  - npm name `husk-refactor`, because `husk` is taken on npm (owner to confirm); the command is still `husk`;
+  - a dedicated `bin` entry (`src/cli/bin.ts`) that reports internal errors with exit code 70;
+  - npm metadata, `files`, `prepublishOnly` (typecheck + tests + build);
+  - LICENSE (MIT), CONTRIBUTING, CHANGELOG.
+
+  `npm pack` gives a 70 kB tarball, which was installed into a fresh project and run (`npx husk init`, `plan`).
+
 ## 2026-12-15 — M6 (CLI complete), branch `m6-cli`
 
 **Built**

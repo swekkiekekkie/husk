@@ -168,7 +168,7 @@ describe("layouts", () => {
 });
 
 describe("cli", () => {
-  const cli = join(import.meta.dirname, "../../src/cli/main.ts");
+  const cli = join(import.meta.dirname, "../../src/cli/bin.ts");
   const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
 
   test("exit codes and output", () => {

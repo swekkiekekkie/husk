@@ -1,0 +1,5 @@
+// @file src/store.ts [was src/vanilla.ts]
+export interface StoreApi<T> {
+  get: () => T;
+}
+export function createStore<T>(v: T): StoreApi<T> {…}

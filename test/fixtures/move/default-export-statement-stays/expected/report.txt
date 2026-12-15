@@ -1,0 +1,6 @@
+src/index.ts info export-added: exported create in src/index.ts: moved client (now in src/client.ts) uses it
+src/client.ts info export-added: exported client in src/client.ts: src/index.ts still uses it
+src/client.ts warning eval-side-effect-moved: client has side effects when its module loads; it moved from src/index.ts to src/client.ts, so it now runs when src/client.ts is first imported (or not at all if nothing imports it)
+  fix: make sure that is intended, or leave it where it was
+src/client.ts warning import-cycle: new import cycle: src/client.ts → src/index.ts → src/client.ts; modules in a cycle may see each other's exports before they are initialized
+  fix: move the shared declarations into a module both can import, or accept the risk

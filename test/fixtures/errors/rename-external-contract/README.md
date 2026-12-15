@@ -1,0 +1,1 @@
+Corpus finding (ky): `HttpError.name` overrides `Error.name` from TypeScript's lib, via an in-project base class. Renaming it would break that contract, so it's refused, also through the inheritance chain.
