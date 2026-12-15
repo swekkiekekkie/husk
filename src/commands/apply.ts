@@ -5,6 +5,8 @@ import type { Diagnostic } from "../model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";
 import { guardDirty, writeChanges } from "../apply/commit.ts";
+import { residualReferences } from "../apply/residual.ts";
+import { verifyTypes, type VerifyMode } from "../apply/verify.ts";
 import { Workspace } from "../engine/workspace.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
 import type { HuskConfig } from "../project/config.ts";
@@ -18,6 +20,8 @@ export interface ApplyOptions {
   force?: boolean;
   /** Accept evaluation-order risk warnings (design §6). */
   acceptRisk?: boolean;
+  /** Type-check before/after and refuse new errors (design §7.3). */
+  verify?: VerifyMode;
 }
 
 export interface ApplyResult {
@@ -70,6 +74,15 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     return result;
   }
   result.diff = workspaceDiff(ws);
+  result.diagnostics.push(...residualReferences(ws, plan, cfg));
+  if (opts.verify) {
+    const v = verifyTypes(ws, { tsconfig: cfg.tsconfig, sources: await scanSources(cfg), mode: opts.verify });
+    if (v.length > 0) {
+      result.diagnostics.push(...v);
+      result.exitCode = EXIT.verifyFailed;
+      return result;
+    }
+  }
   if (opts.dryRun) return result;
 
   const risks = result.diagnostics.filter((d) => d.severity === "warning" && RISK_CODES.has(d.code));

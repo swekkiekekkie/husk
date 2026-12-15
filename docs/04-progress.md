@@ -2,6 +2,41 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — M6 (CLI complete), branch `m6-cli`
+
+**Built**
+- **`husk apply --verify[=full]`**: type errors after the refactor must be a subset of those before, for the changed files and their importers (or the whole project). It runs in memory before writing, and exits with code 3 when it fails. It catches what husk's own checks can't. The test case: renaming a base-class method onto a name a subclass already uses creates an incompatible override (TS2416). husk's conflict check doesn't look at subclasses; `--verify` refuses the result.
+- **Residual references** (warnings, never edited), on apply and dry-run:
+  - old symbol names in string literals (DI tokens, test titles);
+  - `vi.mock` / `jest.mock` / `import()` / `require` specifiers pointing at a renamed file or a module declarations moved out of;
+  - old names and paths in docs and config files (`.md`, `.json`, `.yml`, `.html`, …; lockfiles skipped).
+
+  Capped at 25 reports.
+- **`pinnedFiles`** (config globs, e.g. `app/**/page.tsx`): plan errors for renaming a pinned file or moving its default export out; a warning for renaming its default export.
+- **Command-line ops as outline edits:**
+  - `husk rename <file>#<name>[.<member>] <new>`: writes `new[was old]`; renaming again keeps the original old name; getter and setter are renamed together.
+  - `husk mv <file>#<a>[,<b>…] <toFile> [--after <name>]`: cuts the blocks (docs included); creates the `// @file` section for a new file.
+  - `husk reorder <file> <name> --before|--after <name>`.
+
+  Each prints the resulting plan; nothing is applied. Unknown names get a message listing what the file does contain.
+- **`husk show <file>#<name>[.<member>]`**: prints the real source of one declaration (with its doc and line number), so an LLM can read one body without opening the file.
+- **`husk init [--mode] [--layout] [--hook]`**: writes `husk.config.json`, adds the outline dir to `.gitignore` in ephemeral mode, and installs a pre-commit hook in committed mode.
+
+**Findings**
+- **The first version of the hook blocked commits** when husk wasn't installed in the project (`npx husk` failed). The hook now runs a project-local or global husk if there is one and otherwise prints a note and lets the commit through. `--hook` is refused in ephemeral mode, because checking gitignored outlines would block commits whenever sources change.
+- Moved declarations were always appended with a blank line in between. Spacing now follows the outline style: a blank line next to anything multi-line, none between one-liners.
+
+**Tests:** 658 passing (M6 command tests: `--verify` catching the subclass case and passing a clean refactor, residual references, pinned files, rename/mv/reorder including errors, `show`, `init` (the hook is executed to prove it doesn't block), and CLI flag parsing). **Dogfood:** `husk rename`, `husk mv` and `husk show` on husk itself, then `apply --dry-run --verify`: clean.
+
+**Next (M7, per the design)**
+- Editor support: a VS Code TextMate injection for `[was …]` and the file association.
+- A README / user guide.
+- Testing-plan items still open:
+  - L6 real-world corpus and the refactor monkey;
+  - L7 performance budgets;
+  - L8 LLM evaluation;
+  - a JSON schema for `--json` output.
+
 ## 2026-12-15 — M5 (safety and consistency), branch `m5-safety`
 
 **Built**

@@ -19,6 +19,8 @@ export interface HuskConfig {
   evalOrder: SafetyOptions;
   /** When true, risk warnings block `husk apply` until accepted with --accept-risk. */
   strict: boolean;
+  /** Globs of files whose path is meaningful (e.g. framework routes): never renamed, default export never moved out. */
+  pinnedFiles: string[];
 }
 
 export const CONFIG_FILE = "husk.config.json";
@@ -53,7 +55,7 @@ export function loadConfig(from: string): HuskConfig {
 }
 
 export function resolveConfig(root: string, raw: Record<string, unknown>): HuskConfig {
-  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "$schema"]);
+  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "pinnedFiles", "$schema"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) throw new ConfigError(`${CONFIG_FILE}: unknown option "${k}"`);
 
   const mode = raw.mode ?? "committed";
@@ -93,5 +95,6 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     maxStmtChars: num("maxStmtChars", defaultRenderOptions.maxStmtChars),
     evalOrder: { effectOrder: level("effectOrder"), crossModule: level("crossModule") },
     strict: (raw.strict as boolean | undefined) ?? true,
+    pinnedFiles: strings("pinnedFiles", []),
   };
 }

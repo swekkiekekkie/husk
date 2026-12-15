@@ -433,10 +433,24 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
     else if (start === 0 && text[end] === "\n") end++;
     addRaw(m.req.file, { start, end, text: "" });
   }
+  // Spacing follows the outline style: a blank line next to anything multi-line, none between one-liners.
+  const multi = (t: string) => t.trim().includes("\n");
   for (const [T, bodies] of appendText) {
     const text = ws.read(T);
-    const lead = text === "" ? (editors.get(T)?.edits().length ? "\n" : "") : text.endsWith("\n") ? "\n" : "\n\n";
-    addRaw(T, { start: text.length, end: text.length, text: `${lead}${bodies.join("\n\n")}\n` });
+    const sfT = sfOf(T);
+    const lastStmt = sfT.statements[sfT.statements.length - 1];
+    const lastMulti = lastStmt !== undefined && multi(lastStmt.getText(sfT));
+    const sep = (a: string, b: string) => (multi(a) || multi(b) ? "\n\n" : "\n");
+    let joined = bodies[0]!;
+    for (let i = 1; i < bodies.length; i++) joined += sep(bodies[i - 1]!, bodies[i]!) + bodies[i]!;
+    let lead: string;
+    if (text === "") lead = editors.get(T)?.edits().length ? "\n" : "";
+    else {
+      const onlyImports = sfT.statements.every((s) => ts.isImportDeclaration(s) || (ts.isExportDeclaration(s) && s.moduleSpecifier));
+      const blank = onlyImports || lastMulti || multi(bodies[0]!);
+      lead = (text.endsWith("\n") ? "" : "\n") + (blank ? "\n" : "");
+    }
+    addRaw(T, { start: text.length, end: text.length, text: `${lead}${joined}\n` });
   }
 
   for (const [file, e] of editors) for (const ed of e.edits()) result.edits.set(file, [...(result.edits.get(file) ?? []), ed]);
