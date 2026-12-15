@@ -1,0 +1,82 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { defaultLayout, type LayoutMode, type LayoutOptions } from "../outline/print.ts";
+import { defaultRenderOptions } from "../outline/render.ts";
+
+export interface HuskConfig {
+  /** Absolute project root (directory of husk.config.json, or cwd). */
+  root: string;
+  tsconfig: string;
+  include: string[];
+  exclude: string[];
+  mode: "committed" | "ephemeral";
+  outlineDir: string;
+  layout: LayoutOptions;
+  maxInitChars: number;
+  maxStmtChars: number;
+}
+
+export const CONFIG_FILE = "husk.config.json";
+
+const DEFAULT_EXCLUDE = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/coverage/**", "**/*.d.ts", "**/.git/**"];
+
+export class ConfigError extends Error {}
+
+/** Find husk.config.json walking up from `from`; the project root is its directory (or `from`). */
+export function findRoot(from: string): string {
+  let dir = resolve(from);
+  for (;;) {
+    if (existsSync(join(dir, CONFIG_FILE))) return dir;
+    const up = dirname(dir);
+    if (up === dir) return resolve(from);
+    dir = up;
+  }
+}
+
+export function loadConfig(from: string): HuskConfig {
+  const root = findRoot(from);
+  const file = join(root, CONFIG_FILE);
+  let raw: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    } catch (e) {
+      throw new ConfigError(`${CONFIG_FILE}: invalid JSON (${(e as Error).message})`);
+    }
+  }
+  return resolveConfig(root, raw);
+}
+
+export function resolveConfig(root: string, raw: Record<string, unknown>): HuskConfig {
+  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "$schema"]);
+  for (const k of Object.keys(raw)) if (!known.has(k)) throw new ConfigError(`${CONFIG_FILE}: unknown option "${k}"`);
+
+  const mode = raw.mode ?? "committed";
+  if (mode !== "committed" && mode !== "ephemeral") throw new ConfigError(`${CONFIG_FILE}: "mode" must be "committed" or "ephemeral"`);
+  const layoutMode = (raw.layout ?? defaultLayout.mode) as LayoutMode;
+  if (!["per-file", "per-dir", "packed", "single"].includes(layoutMode)) {
+    throw new ConfigError(`${CONFIG_FILE}: "layout" must be one of per-file, per-dir, packed, single`);
+  }
+  const strings = (k: string, d: string[]): string[] => {
+    const v = raw[k] ?? d;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new ConfigError(`${CONFIG_FILE}: "${k}" must be an array of strings`);
+    return v as string[];
+  };
+  const num = (k: string, d: number): number => {
+    const v = raw[k] ?? d;
+    if (typeof v !== "number" || v < 0) throw new ConfigError(`${CONFIG_FILE}: "${k}" must be a non-negative number`);
+    return v;
+  };
+  const outlineDir = (raw.outlineDir as string | undefined) ?? (mode === "ephemeral" ? ".husk" : "husk");
+  return {
+    root,
+    tsconfig: (raw.tsconfig as string | undefined) ?? "tsconfig.json",
+    include: strings("include", ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]),
+    exclude: [...DEFAULT_EXCLUDE, `${outlineDir}/**`, ...strings("exclude", [])],
+    mode,
+    outlineDir,
+    layout: { mode: layoutMode, packed: { ...defaultLayout.packed, ...((raw.packed as object | undefined) ?? {}) } },
+    maxInitChars: num("maxInitChars", defaultRenderOptions.maxInitChars),
+    maxStmtChars: num("maxStmtChars", defaultRenderOptions.maxStmtChars),
+  };
+}

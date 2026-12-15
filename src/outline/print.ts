@@ -1,0 +1,124 @@
+/**
+ * Model → outline text, and the layout policy that maps sections to `.husk` files (design §4.2).
+ * Printing is deterministic: same input, same bytes.
+ */
+import { posix } from "node:path";
+
+export const BANNER = "// husk outline v1. Edit freely; apply with `husk apply`. Imports are managed by husk.";
+
+export interface PrintableItem {
+  doc: string | null;
+  text: string;
+}
+
+export interface PrintableSection {
+  path: string;
+  hash: string | null;
+  wasPath?: string;
+  reexports: string[];
+  items: PrintableItem[];
+}
+
+export function sectionHeader(s: PrintableSection): string {
+  return `// @file ${s.path}${s.wasPath ? ` [was ${s.wasPath}]` : ""}${s.hash ? ` #${s.hash}` : ""}`;
+}
+
+/** One section, without trailing newline. */
+export function printSection(s: PrintableSection): string {
+  const lines = [sectionHeader(s)];
+  if (s.reexports.length > 0) lines.push(`// @reexports ${s.reexports.join("; ")}`);
+  const blocks = s.items.map((it) => (it.doc ? `${it.doc}\n${it.text}` : it.text));
+  let body = "";
+  blocks.forEach((b, i) => {
+    if (i > 0) {
+      // Single-line items are packed; anything multi-line gets a blank line around it.
+      const prev = blocks[i - 1]!;
+      body += prev.includes("\n") || b.includes("\n") ? "\n\n" : "\n";
+    }
+    body += b;
+  });
+  return body === "" ? lines.join("\n") : `${lines.join("\n")}\n${body}`;
+}
+
+/** A whole `.husk` file: banner plus sections, separated by blank lines, newline-terminated. */
+export function printOutlineFile(sections: PrintableSection[]): string {
+  return `${[BANNER, ...sections.map(printSection)].join("\n\n")}\n`;
+}
+
+export type LayoutMode = "per-file" | "per-dir" | "packed" | "single";
+
+export interface LayoutOptions {
+  mode: LayoutMode;
+  packed: { maxSectionsPerFile: number; maxLinesPerFile: number; soloAboveLines: number };
+}
+
+export const defaultLayout: LayoutOptions = {
+  mode: "packed",
+  packed: { maxSectionsPerFile: 30, maxLinesPerFile: 400, soloAboveLines: 150 },
+};
+
+const ROOT_NAME = "_root";
+
+function dirFile(dir: string): string {
+  return dir === "." || dir === "" ? `${ROOT_NAME}.husk` : `${dir}.husk`;
+}
+
+/**
+ * Assigns each section to an outline file path (relative to the outline dir).
+ * Which `.husk` file a section lives in carries no meaning; only `// @file` headers do.
+ */
+export function layoutSections<S extends PrintableSection>(sections: S[], opts: LayoutOptions): Map<string, S[]> {
+  const sorted = [...sections].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const out = new Map<string, S[]>();
+  const add = (file: string, s: S) => {
+    const list = out.get(file) ?? [];
+    list.push(s);
+    out.set(file, list);
+  };
+
+  switch (opts.mode) {
+    case "single":
+      for (const s of sorted) add("outline.husk", s);
+      return out;
+    case "per-file":
+      for (const s of sorted) add(`${s.path}.husk`, s);
+      return out;
+    case "per-dir":
+      for (const s of sorted) add(dirFile(posix.dirname(s.path)), s);
+      return out;
+    case "packed": {
+      const { maxSectionsPerFile, maxLinesPerFile, soloAboveLines } = opts.packed;
+      const byDir = new Map<string, S[]>();
+      for (const s of sorted) {
+        const lines = printSection(s).split("\n").length;
+        if (lines > soloAboveLines) {
+          add(`${s.path}.husk`, s);
+          continue;
+        }
+        const d = posix.dirname(s.path);
+        byDir.set(d, [...(byDir.get(d) ?? []), s]);
+      }
+      for (const [dir, list] of byDir) {
+        // Split a directory into numbered parts when it exceeds the limits.
+        const parts: S[][] = [[]];
+        let lines = 0;
+        for (const s of list) {
+          const n = printSection(s).split("\n").length + 1;
+          const cur = parts[parts.length - 1]!;
+          if (cur.length > 0 && (cur.length >= maxSectionsPerFile || lines + n > maxLinesPerFile)) {
+            parts.push([s]);
+            lines = n;
+          } else {
+            cur.push(s);
+            lines += n;
+          }
+        }
+        const base = dirFile(dir).replace(/\.husk$/, "");
+        parts.forEach((p, i) => {
+          for (const s of p) add(parts.length === 1 ? `${base}.husk` : `${base}.${i + 1}.husk`, s);
+        });
+      }
+      return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    }
+  }
+}

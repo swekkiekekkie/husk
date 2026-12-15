@@ -1,0 +1,31 @@
+{
+  "name": "husk",
+  "version": "0.0.0",
+  "description": "Refactor JS/TS codebases by editing a compact, body-free outline of the code.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "husk": "./dist/cli/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "husk": "node src/cli/main.ts"
+  },
+  "dependencies": {
+    "typescript": "6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "fast-check": "4.11.0",
+    "vitest": "5.1.2"
+  }
+}
