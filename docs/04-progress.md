@@ -2,6 +2,11 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — `.dir.husk` naming, branch `dir-husk-naming`
+
+- Owner's idea: outline files that cover a directory are named `<dir>.dir.husk` (parts: `<dir>.<n>.dir.husk`; root: `_root.dir.husk`). Single-file outlines stay `<file>.husk`, and the single layout stays `outline.husk`. What an outline covers is now clear from its name alone.
+- No migration needed: every `*.husk` file is read regardless of its name, and the next `husk outline` writes the new names, removes the old ones, and carries pending edits over.
+
 ## 2026-12-15 — M4 (moves), branch `m4-moves`
 
 **Built**

@@ -202,6 +202,10 @@ packed: { maxSectionsPerFile: 30, maxLinesPerFile: 400, soloAboveLines: 150 }
 ```
 
 - The mapping from section to `.husk` file is a pure function of layout and source tree.
+- **File names say what an outline covers** (owner's idea, added after M4):
+  - `outline.husk`: everything (`single`);
+  - `src/user/service.ts.husk`: one source file;
+  - `src/user.dir.husk`: a whole directory, with `src/user.1.dir.husk`, `src/user.2.dir.husk`, … when `packed` splits it; the project root is `_root.dir.husk`.
 - When parsing, all `.husk` files are concatenated into one model. Which file a section sits in doesn't matter.
 - Sections can be cut and pasted between `.husk` files freely.
 
@@ -444,7 +448,7 @@ husk reset [paths…]          discard pending outline edits (regenerate from so
 - **Errors are written for LLMs.** Every diagnostic has a code, a `.husk` location, a one-line cause and a concrete fix:
 
   ```
-  husk/src.user.husk:14:17 error ambiguous-move: `foo` exists in src/a.ts and src/b.ts.
+  husk/src/user.dir.husk:14:17 error ambiguous-move: `foo` exists in src/a.ts and src/b.ts.
     fix: write `foo[was src/a.ts:foo]` to say which one moves here.
   ```
 

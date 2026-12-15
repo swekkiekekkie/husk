@@ -70,13 +70,20 @@ export const defaultLayout: LayoutOptions = {
 
 const ROOT_NAME = "_root";
 
-function dirFile(dir: string): string {
-  return dir === "." || dir === "" ? `${ROOT_NAME}.husk` : `${dir}.husk`;
+/**
+ * Outline file for a whole directory: `src/user.dir.husk` (parts: `src/user.1.dir.husk`, …).
+ * The `.dir.husk` suffix tells directory outlines apart from single-file ones (`src/a.ts.husk`)
+ * by name alone.
+ */
+function dirFile(dir: string, part?: number): string {
+  const base = dir === "." || dir === "" ? ROOT_NAME : dir;
+  return `${base}${part === undefined ? "" : `.${part}`}.dir.husk`;
 }
 
 /**
  * Assigns each section to an outline file path (relative to the outline dir).
  * Which `.husk` file a section lives in carries no meaning; only `// @file` headers do.
+ * Names: `outline.husk` (single), `<file>.husk` (one source file), `<dir>.dir.husk` (a directory).
  */
 export function layoutSections<S extends LayoutEntry>(sections: S[], opts: LayoutOptions): Map<string, S[]> {
   const sorted = [...sections].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -124,9 +131,8 @@ export function layoutSections<S extends LayoutEntry>(sections: S[], opts: Layou
             lines += n;
           }
         }
-        const base = dirFile(dir).replace(/\.husk$/, "");
         parts.forEach((p, i) => {
-          for (const s of p) add(parts.length === 1 ? `${base}.husk` : `${base}.${i + 1}.husk`, s);
+          for (const s of p) add(dirFile(dir, parts.length === 1 ? undefined : i + 1), s);
         });
       }
       return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));

@@ -45,10 +45,10 @@ describe("husk outline", () => {
     const p = project(sources, { layout: "per-dir" });
     const r1 = await runOutline(p.cfg);
     expect(r1.exitCode).toBe(EXIT.ok);
-    expect(r1.written).toEqual(["src.husk", "src/user.husk"]);
-    expect(p.read("husk/src/user.husk")).toContain("// @file src/user/service.ts #");
-    expect(p.read("husk/src/user.husk")).toContain("/** Get. */\nexport function getUser(id: string) {…}");
-    expect(p.read("husk/src.husk")).toContain("// @reexports * from ./user/service");
+    expect(r1.written).toEqual(["src.dir.husk", "src/user.dir.husk"]);
+    expect(p.read("husk/src/user.dir.husk")).toContain("// @file src/user/service.ts #");
+    expect(p.read("husk/src/user.dir.husk")).toContain("/** Get. */\nexport function getUser(id: string) {…}");
+    expect(p.read("husk/src.dir.husk")).toContain("// @reexports * from ./user/service");
 
     const r2 = await runOutline(p.cfg);
     expect(r2.written).toEqual([]);
@@ -72,11 +72,11 @@ describe("husk outline", () => {
   test("keeps sections with unapplied edits verbatim; --force overwrites them", async () => {
     const p = project(sources, { layout: "per-dir" });
     await runOutline(p.cfg);
-    const f = "husk/src/user.husk";
+    const f = "husk/src/user.dir.husk";
     p.write(f, p.read(f).replace("function getUser(", "function fetchUser[was getUser]("));
     const r = await runOutline(p.cfg);
     expect(r.exitCode).toBe(EXIT.ok);
-    expect(r.kept).toEqual(["husk/src/user.husk: src/user/service.ts"]);
+    expect(r.kept).toEqual(["husk/src/user.dir.husk: src/user/service.ts"]);
     expect(p.read(f)).toContain("fetchUser[was getUser]");
 
     const forced = await runOutline(p.cfg, { force: true });
@@ -157,13 +157,13 @@ describe("layouts", () => {
   test("packed: small files share a directory outline, split by limits; big files go solo", async () => {
     const p = project(many, { layout: "packed", packed: { maxSectionsPerFile: 3, soloAboveLines: 10 } });
     const r = await runOutline(p.cfg);
-    expect(r.written).toEqual(["src/big.ts.husk", "src/small.1.husk", "src/small.2.husk"]);
-    expect(p.read("husk/src/small.1.husk").match(/\/\/ @file/g)).toHaveLength(3);
+    expect(r.written).toEqual(["src/big.ts.husk", "src/small.1.dir.husk", "src/small.2.dir.husk"]);
+    expect(p.read("husk/src/small.1.dir.husk").match(/\/\/ @file/g)).toHaveLength(3);
   });
 
   test("root-level files", async () => {
     const p = project({ "index.ts": "export const a = 1;\n" }, { layout: "per-dir" });
-    expect((await runOutline(p.cfg)).written).toEqual(["_root.husk"]);
+    expect((await runOutline(p.cfg)).written).toEqual(["_root.dir.husk"]);
   });
 });
 
@@ -209,4 +209,16 @@ test("render options are part of the section hash: changing them makes outlines 
   const r = await runOutline(cfg2);
   expect(r.exitCode).toBe(EXIT.ok);
   expect(r.written).toEqual(["outline.husk"]);
+});
+
+test("outlines under other names (e.g. pre-.dir.husk naming) are migrated, keeping pending edits", async () => {
+  const p = project(sources, { layout: "per-dir" });
+  await runOutline(p.cfg);
+  const edited = p.read("husk/src/user.dir.husk").replace("function getUser(", "function load[was getUser](");
+  p.rm("husk/src/user.dir.husk");
+  p.write("husk/src/user.husk", edited);
+  const r = await runOutline(p.cfg);
+  expect(r.removed).toEqual(["src/user.husk"]);
+  expect(r.kept).toEqual(["husk/src/user.husk: src/user/service.ts"]);
+  expect(p.read("husk/src/user.dir.husk")).toContain("load[was getUser]");
 });
