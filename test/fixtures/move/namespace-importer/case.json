@@ -1,0 +1,5 @@
+{
+  "closureExempt": {
+    "src/c.ts": "`A.foo()` becomes `foo()` with a named import from the new file"
+  }
+}

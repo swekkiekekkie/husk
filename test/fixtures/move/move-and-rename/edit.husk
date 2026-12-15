@@ -1,0 +1,5 @@
+// @file src/a.ts
+export const keep = 1;
+
+// @file src/users.ts
+export function fetchUser[was getUser](id: string) {…}

@@ -2,6 +2,29 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — M4 (moves), branch `m4-moves`
+
+**Built**
+- `src/apply/move.ts`: husk's own mover (spike S1 ruled out TypeScript's "Move to file"). **All moves in a plan are computed in one batch against one snapshot**, so declarations that use each other and move together need no imports between them. Declaration text is copied verbatim: doc comments, directly attached comments and trailing comments travel with it. Overloads move together with their implementation.
+  - **Dependencies** of moved code, found with the checker: import bindings are replicated in the target, re-pointed from the new location (packages keep their specifier; `import type` stays type-only). Local declarations left behind get `export` (reported as `info export-added`) and are imported. Declarations moving to other files are imported from there.
+  - **Importers** (named, aliased, type-only, default, mixed `import d, { x }`) are rewired. Re-export barrels are split (`export { foo, bar } from "./a"` → `{ bar }` from `./a` + `{ foo }` from `./b`). `export * from "./a"` barrels get an explicit re-export, so they keep exporting the moved name. Namespace importers get a named import (`A.foo()` → `foo()`, refused on a name clash).
+  - **The source** imports the moved code back if it still uses it, and warns `import-cycle` if that creates a two-way import. Local `export { … }` lists lose the moved name. Imports only the moved code used are removed; pre-existing unused imports are never touched.
+  - **Refusals:** the target already has that name or a default export (`move-name-conflict`); anonymous default exports can't be moved.
+- `src/apply/imports.ts`: the import editor. It collects every change per file and rewrites each touched import/re-export declaration once; untouched ones keep their exact text. New imports keep the source file's import order and land after the last import (or replace it when that import is deleted).
+- **Module specifier style** mirrors what the file already does: relative paths, tsconfig path aliases (`@/util/a` → `@/util/b`), and extensions (`.js` under NodeNext, `.ts` with `allowImportingTsExtensions`). Every computed specifier is checked by resolving it.
+
+**Findings**
+- A fixture caught a real overlap bug: a new import was inserted after an import declaration that was being deleted. The new imports now replace the deleted declaration. Atomic writing meant nothing was damaged.
+- The fixture harness itself had a hole: update mode wrote `errors.txt` for *any* failing case and counted it as passed, which hid three failures. Update mode now starts from a clean `expected/`, and only cases under `errors/` may fail.
+- **Dogfood:** husk moved `normalizeCode` to a new `src/util/code.ts` and renamed `lineCol` in a copy of its own repo. The result typechecks and passes husk's full test suite.
+
+**Tests:** 543 passing, with 38 fixtures. The 13 new move fixtures include all S1 cases (barrels and default exports, where TypeScript's refactor failed), NodeNext `.js`, path aliases, a new file in another directory, moving interdependent declarations together, types, export lists, move + rename, paste position and a self-import. All goldens were reviewed by hand.
+
+**Not yet / next**
+- M5: the evaluation-order safety model (R1–R4: TDZ, effect order, cycles, side-effect relocation). Today only a direct two-way import cycle is warned about. Plus the consistency service (`@param` ↔ signature, propagation to implementations and overloads).
+- Moves don't yet report residual string references (`vi.mock("./a")`, dynamic `import("./a")`) (M6).
+- A file emptied by moves is left in place, possibly with only imports.
+
 ## 2026-12-15 — M3 (apply engine), branch `m3-apply-engine`
 
 **Built**

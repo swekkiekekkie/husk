@@ -1,0 +1,10 @@
+// @file src/a.ts
+export function helper(x: number) {…}
+export type T = { a: number };
+export const usesFoo = () => foo(1);
+
+// @file src/b.ts
+export const existing = 1;
+
+/** Doubles. */
+export function foo(x: number): number {…}

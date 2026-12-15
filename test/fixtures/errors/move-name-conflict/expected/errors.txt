@@ -1,0 +1,2 @@
+src/b.ts error move-name-conflict: src/b.ts already has a top-level format; moving src/a.ts:format there would clash
+  fix: rename one of them first (e.g. `format2[was format]`)

@@ -1,2 +1,0 @@
-src/a.ts error move-not-supported-yet: moving src/a.ts:foo to src/b.ts is not supported yet (milestone M4)
-  fix: leave the declaration in its file for now

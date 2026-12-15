@@ -1,0 +1,453 @@
+/**
+ * Moving top-level declarations between files (design §7.2 phase 3; spike S1: husk's own mover).
+ *
+ * All moves are computed against ONE snapshot: interdependent declarations moving together
+ * need no imports between them. Declaration text is copied verbatim (doc comments and attached
+ * comments included); only imports, re-exports and `export` keywords are synthesized.
+ */
+import ts from "typescript";
+import type { Diagnostic } from "../model.ts";
+import { findTopLevel } from "../engine/locate.ts";
+import type { TextEdit, Workspace } from "../engine/workspace.ts";
+import { getDoc, hasModifier, bindingIdentifiers } from "../outline/syntax.ts";
+import { ImportEditor, resolveSpecifier, type Binding } from "./imports.ts";
+
+export interface MoveRequest {
+  /** Current path and name of the declaration (after file renames and renames). */
+  file: string;
+  name: string;
+  to: string;
+  /** Original identity, for messages. */
+  label: string;
+}
+
+export interface MoveResult {
+  edits: Map<string, TextEdit[]>;
+  diagnostics: Diagnostic[];
+  /** Declarations that got `export` added because moved code now imports them. */
+  autoExported: Array<{ file: string; name: string; reason: string }>;
+}
+
+interface Moved {
+  req: MoveRequest;
+  sf: ts.SourceFile;
+  statements: ts.Statement[];
+  start: number;
+  end: number;
+  names: string[];
+  symbols: Set<ts.Symbol>;
+  isDefault: boolean;
+  isType: boolean;
+  exportedVia: "modifier" | "list" | "no";
+  autoExport: boolean;
+  deps: Map<ts.Symbol, Dep>;
+}
+
+type Dep =
+  | { kind: "import"; binding: ts.ImportSpecifier | ts.ImportClause | ts.NamespaceImport; valueUse: boolean }
+  | { kind: "local"; statement: ts.Statement; name: string; valueUse: boolean }
+  | { kind: "moved"; moved: Moved; name: string; valueUse: boolean };
+
+function topStatement(node: ts.Node): ts.Statement | undefined {
+  let n: ts.Node | undefined = node;
+  while (n && n.parent && !ts.isSourceFile(n.parent)) n = n.parent;
+  return n && n.parent && ts.isSourceFile(n.parent) ? (n as ts.Statement) : undefined;
+}
+
+function inTypePosition(node: ts.Node): boolean {
+  for (let n: ts.Node | undefined = node.parent; n && !ts.isSourceFile(n); n = n.parent) {
+    if (ts.isExpressionWithTypeArguments(n) && n.parent && ts.isHeritageClause(n.parent)) {
+      return n.parent.token === ts.SyntaxKind.ImplementsKeyword || ts.isInterfaceDeclaration(n.parent.parent);
+    }
+    if (ts.isTypeNode(n)) return true;
+    if (ts.isBlock(n) || ts.isStatement(n)) return false;
+  }
+  return false;
+}
+
+function insideJsDoc(node: ts.Node): boolean {
+  for (let n: ts.Node | undefined = node; n; n = n.parent) if (ts.isJSDoc(n)) return true;
+  return false;
+}
+
+function isTypeDeclaration(s: ts.Statement): boolean {
+  return ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s);
+}
+
+function trailingEnd(text: string, end: number): number {
+  const ranges = ts.getTrailingCommentRanges(text, end);
+  return ranges && ranges.length > 0 ? ranges[ranges.length - 1]!.end : end;
+}
+
+/** Start of the item including its doc comment and directly attached (no blank line) comments. */
+function itemStart(sf: ts.SourceFile, first: ts.Statement): number {
+  const doc = getDoc(sf, first);
+  let start = doc ? doc.start : first.getStart(sf);
+  const ranges = ts.getLeadingCommentRanges(sf.text, first.getFullStart()) ?? [];
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const r = ranges[i]!;
+    if (r.end > start) continue;
+    if (/\n[ \t]*\n/.test(sf.text.slice(r.end, start)) || r.pos === 0) break; // blank line, or the file header
+    start = r.pos;
+  }
+  return start;
+}
+
+function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
+  let node: ts.Node = sf;
+  for (;;) {
+    let next: ts.Node | undefined;
+    ts.forEachChild(node, (c) => {
+      if (!next && c.getStart(sf) <= pos && pos < c.end) next = c;
+    });
+    if (!next) return node;
+    node = next;
+  }
+}
+
+/** Names bound at the top level of a file (declarations and imports). */
+function topLevelNames(sf: ts.SourceFile): Set<string> {
+  const out = new Set<string>();
+  for (const s of sf.statements) {
+    if (ts.isImportDeclaration(s) && s.importClause) {
+      if (s.importClause.name) out.add(s.importClause.name.text);
+      const nb = s.importClause.namedBindings;
+      if (nb && ts.isNamespaceImport(nb)) out.add(nb.name.text);
+      if (nb && ts.isNamedImports(nb)) for (const e of nb.elements) out.add(e.name.text);
+    } else if (ts.isVariableStatement(s)) {
+      for (const d of s.declarationList.declarations) for (const id of bindingIdentifiers(d.name)) out.add(id.text);
+    } else if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s)) && s.name) {
+      out.add(s.name.text);
+    } else if (ts.isModuleDeclaration(s) && ts.isIdentifier(s.name)) out.add(s.name.text);
+  }
+  return out;
+}
+
+function hasDefaultExport(sf: ts.SourceFile): boolean {
+  return sf.statements.some((s) => (ts.isExportAssignment(s) && !s.isExportEquals) || hasModifier(s, ts.SyntaxKind.DefaultKeyword));
+}
+
+function localExportSpecifiers(sf: ts.SourceFile, name: string): ts.ExportSpecifier[] {
+  const out: ts.ExportSpecifier[] = [];
+  for (const s of sf.statements) {
+    if (!ts.isExportDeclaration(s) || s.moduleSpecifier || !s.exportClause || !ts.isNamedExports(s.exportClause)) continue;
+    for (const e of s.exportClause.elements) if ((e.propertyName ?? e.name).getText(sf) === name) out.push(e);
+  }
+  return out;
+}
+
+export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult {
+  const result: MoveResult = { edits: new Map(), diagnostics: [], autoExported: [] };
+  const fail = (code: string, message: string, file?: string, fix?: string) =>
+    result.diagnostics.push({ severity: "error", code, message, ...(file ? { file } : {}), ...(fix ? { fix } : {}) });
+  const warn = (code: string, message: string, file?: string) => result.diagnostics.push({ severity: "warning", code, message, ...(file ? { file } : {}) });
+
+  // New target files must exist (empty) so module resolution can see them.
+  for (const r of requests) if (!ws.exists(r.to)) ws.write(r.to, "");
+  const program = ws.program();
+  const checker = program.getTypeChecker();
+  const sfOf = (file: string) => program.getSourceFile(ws.abs(file))!;
+
+  // ── pass 1: locate ────────────────────────────────────────────────────────
+  const moved: Moved[] = [];
+  const bySymbol = new Map<ts.Symbol, Moved>();
+  for (const req of requests) {
+    const sf = sfOf(req.file);
+    const top = findTopLevel(sf, req.name);
+    if (!top) {
+      fail("cannot-move", `cannot find ${req.name} in ${req.file}`, req.file);
+      continue;
+    }
+    if (!top.nameNode) {
+      fail("cannot-move", `${req.label}: anonymous default exports cannot be moved`, req.file, "give the declaration a name first");
+      continue;
+    }
+    const first = top.statements[0]!;
+    const last = top.statements[top.statements.length - 1]!;
+    const names = ts.isVariableStatement(first) ? first.declarationList.declarations.flatMap((d) => bindingIdentifiers(d.name).map((i) => i.text)) : [req.name];
+    const ids = ts.isVariableStatement(first) ? first.declarationList.declarations.flatMap((d) => bindingIdentifiers(d.name)) : [top.nameNode];
+    const symbols = new Set(ids.map((i) => checker.getSymbolAtLocation(i)).filter((s): s is ts.Symbol => s !== undefined));
+    const m: Moved = {
+      req,
+      sf,
+      statements: top.statements,
+      start: itemStart(sf, first),
+      end: trailingEnd(sf.text, last.end),
+      names,
+      symbols,
+      isDefault: hasModifier(first, ts.SyntaxKind.DefaultKeyword),
+      isType: isTypeDeclaration(first),
+      exportedVia: hasModifier(first, ts.SyntaxKind.ExportKeyword) ? "modifier" : localExportSpecifiers(sf, req.name).length > 0 ? "list" : "no",
+      autoExport: false,
+      deps: new Map(),
+    };
+    moved.push(m);
+    for (const s of symbols) bySymbol.set(s, m);
+  }
+  if (result.diagnostics.length > 0) return result;
+  const within = (m: Moved, node: ts.Node) => node.getSourceFile() === m.sf && node.getStart(m.sf) >= m.start && node.end <= m.end;
+  const movedFrom = (file: string) => moved.filter((m) => m.req.file === file);
+  const inAnyMoved = (node: ts.Node) => moved.some((m) => within(m, node));
+
+  // ── pass 2: dependencies ──────────────────────────────────────────────────
+  for (const m of moved) {
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) && !insideJsDoc(node)) {
+        const p = node.parent;
+        const skip =
+          (ts.isPropertyAccessExpression(p) && p.name === node) ||
+          (ts.isQualifiedName(p) && p.right === node) ||
+          (ts.isPropertyAssignment(p) && p.name === node) ||
+          (ts.isJsxAttribute(p) && p.name === node) ||
+          ((ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodSignature(p) || ts.isGetAccessorDeclaration(p) || ts.isSetAccessorDeclaration(p)) && p.name === node);
+        if (!skip) {
+          const sym = ts.isShorthandPropertyAssignment(p) && p.name === node ? checker.getShorthandAssignmentValueSymbol(p) : checker.getSymbolAtLocation(node);
+          const decl = sym?.declarations?.[0];
+          if (sym && decl && decl.getSourceFile() === m.sf && !within(m, decl)) {
+            const valueUse = !inTypePosition(node);
+            const prev = m.deps.get(sym);
+            if (prev) prev.valueUse ||= valueUse;
+            else {
+              const st = topStatement(decl);
+              const other = bySymbol.get(sym);
+              if (ts.isImportSpecifier(decl) || ts.isImportClause(decl) || ts.isNamespaceImport(decl)) m.deps.set(sym, { kind: "import", binding: decl, valueUse });
+              else if (other) m.deps.set(sym, { kind: "moved", moved: other, name: sym.name, valueUse });
+              else if (st && !ts.isImportDeclaration(st) && !ts.isImportEqualsDeclaration(st)) m.deps.set(sym, { kind: "local", statement: st, name: sym.name, valueUse });
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    for (const s of m.statements) visit(s);
+  }
+
+  const editors = new Map<string, ImportEditor>();
+  const editor = (file: string) => {
+    let e = editors.get(file);
+    if (!e) {
+      e = new ImportEditor(ws, file, sfOf(file));
+      editors.set(file, e);
+    }
+    return e;
+  };
+  const raw = new Map<string, TextEdit[]>();
+  const addRaw = (file: string, e: TextEdit) => raw.set(file, [...(raw.get(file) ?? []), e]);
+  const exportAdded = new Set<ts.Statement>();
+  const ensureExported = (file: string, st: ts.Statement, name: string, reason: string) => {
+    if (exportAdded.has(st) || hasModifier(st, ts.SyntaxKind.ExportKeyword)) return;
+    const sf = sfOf(file);
+    if (localExportSpecifiers(sf, name).length > 0) return;
+    exportAdded.add(st);
+    const top = findTopLevel(sf, name);
+    for (const s of top?.statements ?? [st]) addRaw(file, { start: s.getStart(sf), end: s.getStart(sf), text: "export " });
+    result.autoExported.push({ file, name, reason });
+  };
+
+  // ── pass 3: target-side requirements ─────────────────────────────────────
+  for (const m of moved) {
+    const T = m.req.to;
+    for (const dep of m.deps.values()) {
+      if (dep.kind === "import") {
+        const decl = (ts.isImportClause(dep.binding) ? dep.binding.parent : ts.isNamespaceImport(dep.binding) ? dep.binding.parent.parent : dep.binding.parent.parent.parent) as ts.ImportDeclaration;
+        const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
+        const clauseTypeOnly = !!decl.importClause?.isTypeOnly;
+        const b: Binding = ts.isImportClause(dep.binding)
+          ? { kind: "default", local: dep.binding.name!.text }
+          : ts.isNamespaceImport(dep.binding)
+            ? { kind: "namespace", local: dep.binding.name.text }
+            : { kind: "named", name: (dep.binding.propertyName ?? dep.binding.name).text, ...(dep.binding.propertyName ? { alias: dep.binding.name.text } : {}), typeOnly: dep.binding.isTypeOnly || clauseTypeOnly };
+        const resolved = resolveSpecifier(ws, m.req.file, spec);
+        const order = decl.getStart(m.sf);
+        if (resolved === undefined) editor(T).addImport(undefined, b, { packageSpec: spec, order });
+        else if (resolved !== T) editor(T).addImport(resolved, b, { hint: { spec, resolved }, order });
+      } else if (dep.kind === "local") {
+        ensureExported(m.req.file, dep.statement, dep.name, `moved ${m.req.name} (now in ${T}) uses it`);
+        const isDefault = hasModifier(dep.statement, ts.SyntaxKind.DefaultKeyword);
+        editor(T).addImport(m.req.file, isDefault ? { kind: "default", local: dep.name } : { kind: "named", name: dep.name, typeOnly: !dep.valueUse && isTypeDeclaration(dep.statement) });
+      } else if (dep.moved.req.to !== T) {
+        if (dep.moved.exportedVia === "no" && !dep.moved.autoExport) {
+          dep.moved.autoExport = true;
+          result.autoExported.push({ file: dep.moved.req.to, name: dep.name, reason: `${m.req.name} (in ${T}) uses it` });
+        }
+        editor(T).addImport(dep.moved.req.to, dep.moved.isDefault ? { kind: "default", local: dep.name } : { kind: "named", name: dep.name, typeOnly: !dep.valueUse && dep.moved.isType });
+      }
+    }
+  }
+
+  // Name conflicts in targets.
+  const intoTarget = new Map<string, Moved[]>();
+  for (const m of moved) intoTarget.set(m.req.to, [...(intoTarget.get(m.req.to) ?? []), m]);
+  for (const [T, ms] of intoTarget) {
+    const existing = topLevelNames(sfOf(T));
+    const seen = new Set<string>();
+    for (const m of ms) {
+      for (const n of m.names) {
+        if (existing.has(n) && !movedFrom(T).some((o) => o.names.includes(n))) {
+          // An existing import of exactly this declaration is fine (it gets removed below).
+          const importsIt = sfOf(T).statements.some((s) => ts.isImportDeclaration(s) && s.importClause && ts.isStringLiteral(s.moduleSpecifier) && resolveSpecifier(ws, T, s.moduleSpecifier.text) === m.req.file && s.getText().includes(n));
+          if (!importsIt) fail("move-name-conflict", `${T} already has a top-level ${n}; moving ${m.req.label} there would clash`, T, `rename one of them first (e.g. \`${n}2[was ${n}]\`)`);
+        }
+        if (seen.has(n)) fail("move-name-conflict", `two declarations named ${n} would be moved into ${T}`, T);
+        seen.add(n);
+      }
+      if (m.isDefault && hasDefaultExport(sfOf(T))) fail("move-name-conflict", `${T} already has a default export; ${m.req.label} is a default export too`, T);
+    }
+  }
+  if (result.diagnostics.some((d) => d.severity === "error")) return result;
+
+  // ── pass 4: references (importers, barrels, the source itself) ──────────────
+  const handledSpecifiers = new Set<ts.Node>();
+  const listRemovals = new Map<ts.ExportDeclaration, Set<string>>();
+  for (const m of moved) {
+    const T = m.req.to;
+    const S = m.req.file;
+    const sym = [...m.symbols][0]!;
+    const refs = (ws.service.findReferences(ws.abs(S), findTopLevel(m.sf, m.req.name)!.nameNode!.getStart(m.sf)) ?? []).flatMap((r) => r.references);
+    let sourceStillUses = false;
+    for (const r of refs) {
+      const F = ws.rel(r.fileName);
+      const sfF = sfOf(F);
+      if (!sfF) continue;
+      const node = nodeAt(sfF, r.textSpan.start);
+      if (inAnyMoved(node)) continue;
+      const p = node.parent;
+      if (!p) continue;
+      if (ts.isImportSpecifier(p) || ts.isImportClause(p)) {
+        if (handledSpecifiers.has(p)) continue;
+        handledSpecifiers.add(p);
+        const decl = (ts.isImportClause(p) ? p.parent : p.parent.parent.parent) as ts.ImportDeclaration;
+        const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
+        if (resolveSpecifier(ws, F, spec) !== S) continue; // imported through a barrel: the barrel is rewired instead
+        const local = ts.isImportClause(p) ? p.name!.text : p.name.text;
+        editor(F).removeImport(decl, local);
+        if (F === T) continue;
+        const typeOnly = ts.isImportSpecifier(p) ? p.isTypeOnly || !!decl.importClause?.isTypeOnly : false;
+        const b: Binding = ts.isImportClause(p) ? { kind: "default", local } : { kind: "named", name: (p.propertyName ?? p.name).text, ...(p.propertyName ? { alias: p.name.text } : {}), typeOnly };
+        editor(F).addImport(T, b, { hint: { spec, resolved: S } });
+      } else if (ts.isExportSpecifier(p)) {
+        if (handledSpecifiers.has(p)) continue;
+        handledSpecifiers.add(p);
+        const decl = p.parent.parent;
+        if (!decl.moduleSpecifier) {
+          if (F === S) listRemovals.set(decl, new Set([...(listRemovals.get(decl) ?? []), (p.propertyName ?? p.name).getText(sfF)]));
+          continue;
+        }
+        const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
+        if (resolveSpecifier(ws, F, spec) !== S) continue;
+        editor(F).removeReexport(decl, p.name.getText(sfF));
+        if (F === T) {
+          if (m.exportedVia === "no") m.autoExport = true;
+          continue;
+        }
+        const name = (p.propertyName ?? p.name).getText(sfF);
+        editor(F).addReexport(T, { name, ...(p.propertyName ? { alias: p.name.getText(sfF) } : {}), typeOnly: p.isTypeOnly || decl.isTypeOnly }, { spec, resolved: S });
+      } else if (ts.isPropertyAccessExpression(p) && p.name === node && ts.isIdentifier(p.expression)) {
+        const nsSym = checker.getSymbolAtLocation(p.expression);
+        const nsDecl = nsSym?.declarations?.[0];
+        if (!nsDecl || !ts.isNamespaceImport(nsDecl)) continue;
+        const decl = nsDecl.parent.parent;
+        const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
+        if (resolveSpecifier(ws, F, spec) !== S) continue;
+        const clash = checker.getSymbolsInScope(p, ts.SymbolFlags.Value | ts.SymbolFlags.Alias).find((s) => s.name === m.req.name && s !== sym);
+        if (clash) {
+          fail("move-namespace-conflict", `${F} uses ${p.getText(sfF)}, but ${m.req.name} is already a name there, so husk cannot import it directly`, F, `rename ${m.req.name} or the clashing name first`);
+          continue;
+        }
+        editor(F).addImport(T, { kind: "named", name: m.req.name, typeOnly: false }, { hint: { spec, resolved: S } });
+        addRaw(F, { start: p.getStart(sfF), end: p.end, text: m.req.name });
+      } else if (F === S) {
+        sourceStillUses = true; // e.g. a call, or `export default name;`
+      }
+    }
+    if (sourceStillUses) {
+      editor(S).addImport(T, m.isDefault ? { kind: "default", local: m.req.name } : { kind: "named", name: m.req.name, typeOnly: m.isType });
+      if (m.exportedVia === "no") m.autoExport = true;
+      if (movedFrom(T).length > 0 || [...m.deps.values()].some((d) => d.kind === "local")) {
+        warn("import-cycle", `${S} and ${T} now import each other (${m.req.name} moved, but ${S} still uses it); check evaluation order`, S);
+      }
+    }
+    if (m.exportedVia === "list") m.autoExport = true;
+  }
+
+  // `export * from "<source>"` barrels would silently lose moved exports: re-export them explicitly.
+  for (const f of program.getSourceFiles()) {
+    if (f.isDeclarationFile || f.fileName.includes("/node_modules/")) continue;
+    const F = ws.rel(f.fileName);
+    if (F.startsWith("..")) continue;
+    for (const st of f.statements) {
+      if (!ts.isExportDeclaration(st) || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+      const from = resolveSpecifier(ws, F, st.moduleSpecifier.text);
+      if (!from) continue;
+      for (const m of moved.filter((x) => x.req.file === from && !x.isDefault && x.exportedVia !== "no")) {
+        if (st.exportClause && ts.isNamespaceExport(st.exportClause)) {
+          warn("namespace-reexport", `${F} re-exports ${from} as a namespace (\`export * as ${st.exportClause.name.text}\`); ${m.req.name} is no longer part of it`, F);
+          continue;
+        }
+        if (st.exportClause) continue; // named re-exports are handled through references
+        const alsoStarTarget = f.statements.some((o) => ts.isExportDeclaration(o) && !o.exportClause && o.moduleSpecifier && ts.isStringLiteral(o.moduleSpecifier) && resolveSpecifier(ws, F, o.moduleSpecifier.text) === m.req.to);
+        if (!alsoStarTarget && F !== m.req.to) editor(F).addReexport(m.req.to, { name: m.req.name, typeOnly: m.isType });
+      }
+    }
+  }
+
+  // Local `export { … }` lists in sources lose the moved names.
+  for (const [decl, names] of listRemovals) {
+    const sf = decl.getSourceFile();
+    const F = ws.rel(sf.fileName);
+    const els = (decl.exportClause as ts.NamedExports).elements.filter((e) => !names.has((e.propertyName ?? e.name).getText(sf)));
+    if (els.length === 0) {
+      let end = decl.end;
+      if (sf.text[end] === "\n") end++;
+      addRaw(F, { start: decl.getStart(sf), end, text: "" });
+    } else {
+      addRaw(F, { start: decl.getStart(sf), end: decl.end, text: `export { ${els.map((e) => e.getText(sf)).join(", ")} }${decl.getText(sf).trimEnd().endsWith(";") ? ";" : ""}` });
+    }
+  }
+
+  // Imports in the sources that only the moved code used.
+  for (const m of moved) {
+    for (const dep of m.deps.values()) {
+      if (dep.kind !== "import") continue;
+      const nameNode = ts.isImportClause(dep.binding) ? dep.binding.name! : dep.binding.name;
+      const refs = (ws.service.findReferences(ws.abs(m.req.file), nameNode.getStart(m.sf)) ?? []).flatMap((r) => r.references);
+      const stillUsed = refs.some((r) => ws.rel(r.fileName) === m.req.file && !r.isDefinition && !inAnyMoved(nodeAt(m.sf, r.textSpan.start)));
+      if (!stillUsed) {
+        const decl = (ts.isImportClause(dep.binding) ? dep.binding.parent : ts.isNamespaceImport(dep.binding) ? dep.binding.parent.parent : dep.binding.parent.parent.parent) as ts.ImportDeclaration;
+        editor(m.req.file).removeImport(decl, nameNode.text);
+      }
+    }
+  }
+
+  // ── pass 5: cut, append, assemble ────────────────────────────────────────
+  const appendText = new Map<string, string[]>();
+  for (const m of moved) {
+    const text = m.sf.text;
+    // Moved text, with `export ` added where needed.
+    let body = text.slice(m.start, m.end);
+    if (m.autoExport && m.exportedVia !== "modifier") {
+      const inserts = m.statements.map((s) => s.getStart(m.sf) - m.start).sort((a, b) => b - a);
+      for (const at of inserts) body = `${body.slice(0, at)}export ${body.slice(at)}`;
+      if (m.exportedVia === "no") result.autoExported.push({ file: m.req.to, name: m.req.name, reason: `${m.req.file} still uses it` });
+    }
+    appendText.set(m.req.to, [...(appendText.get(m.req.to) ?? []), body]);
+    // Cut whole lines, plus one surrounding blank line.
+    let start = m.start;
+    while (start > 0 && (text[start - 1] === " " || text[start - 1] === "\t")) start--;
+    let end = m.end;
+    if (text[end] === "\r") end++;
+    if (text[end] === "\n") end++;
+    if (text.slice(Math.max(0, start - 2), start) === "\n\n" && (text[end] === "\n" || end >= text.length)) start--;
+    else if (start === 0 && text[end] === "\n") end++;
+    addRaw(m.req.file, { start, end, text: "" });
+  }
+  for (const [T, bodies] of appendText) {
+    const text = ws.read(T);
+    const lead = text === "" ? (editors.get(T)?.edits().length ? "\n" : "") : text.endsWith("\n") ? "\n" : "\n\n";
+    addRaw(T, { start: text.length, end: text.length, text: `${lead}${bodies.join("\n\n")}\n` });
+  }
+
+  for (const [file, e] of editors) for (const ed of e.edits()) result.edits.set(file, [...(result.edits.get(file) ?? []), ed]);
+  for (const [file, es] of raw) result.edits.set(file, [...(result.edits.get(file) ?? []), ...es]);
+  return result;
+}

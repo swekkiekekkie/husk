@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  rename       src/a.ts:getUser → fetchUser
+  move         src/a.ts:getUser → src/users.ts

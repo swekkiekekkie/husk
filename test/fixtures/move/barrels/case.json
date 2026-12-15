@@ -1,0 +1,6 @@
+{
+  "closureExempt": {
+    "src/index.ts": "the barrel's re-export is rewired to the new file, so its @reexports line changes",
+    "src/star.ts": "the `export *` barrel gains an explicit re-export from the new file"
+  }
+}

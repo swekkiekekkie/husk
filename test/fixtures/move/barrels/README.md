@@ -1,0 +1,1 @@
+S1 case 3, where TypeScript's refactor left broken code. `export { foo, bar } from "./a"` is split so `foo` comes from the new file; an `export * from "./a"` barrel gets an explicit `export { foo } from "./b"` so it keeps exporting `foo`; consumers of the barrels are untouched.

@@ -155,6 +155,8 @@ describe("fixtures", () => {
       console.warn(`todo: ${name}: ${caseJson.todo}`);
       return;
     }
+    // Update mode starts from a clean slate, so a stale errors.txt or after/ can't linger.
+    if (UPDATE) rmSync(join(dir, "expected"), { recursive: true, force: true });
     const root = mkdtempSync(join(tmpdir(), "husk-fixture-"));
     temps.push(root);
     cpSync(join(dir, "before"), root, { recursive: true });
@@ -175,6 +177,8 @@ describe("fixtures", () => {
     const after = readTree(root, huskArtifact);
 
     if (existsSync(errorsFile) || (UPDATE && result.exitCode !== 0)) {
+      // Only cases under errors/ are meant to fail; anywhere else this is a regression.
+      expect(name.startsWith("errors/"), `${name} failed to apply:\n${result.diagnostics.map(formatDiagnostic).join("\n")}`).toBe(true);
       expectFile(errorsFile, `${result.diagnostics.map(formatDiagnostic).join("\n")}\n`);
       expect(result.exitCode).not.toBe(0);
       expect(after).toEqual(before); // nothing written on failure

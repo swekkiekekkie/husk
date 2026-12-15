@@ -1,0 +1,5 @@
+// @file src/a.ts
+export function other() {…}
+
+// @file src/helpers.ts
+export function helper() {…}

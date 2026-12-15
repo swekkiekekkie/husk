@@ -8,12 +8,13 @@
 import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
 import { asContainer, findMembers, findParameter, findTopLevel, memberNameNode } from "../engine/locate.ts";
-import type { Workspace } from "../engine/workspace.ts";
+import { EditConflictError, type Workspace } from "../engine/workspace.ts";
 import { parseSource } from "../outline/syntax.ts";
 import { memberRef } from "../plan/format.ts";
-import type { Op, Plan } from "../plan/plan.ts";
+import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
 import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
 import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
+import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 
 export interface ApplyReport {
@@ -27,8 +28,17 @@ class Identities {
   private readonly names = new Map<string, string>();
   private readonly members = new Map<string, string>();
 
+  private readonly moved = new Map<string, string>();
+
   file(orig: string): string {
     return this.files.get(orig) ?? orig;
+  }
+  /** Current file of a top-level item (follows moves as well as file renames). */
+  fileOf(origFile: string, origName: string): string {
+    return this.moved.get(`${origFile}\0${origName}`) ?? this.file(origFile);
+  }
+  moveTo(origFile: string, origName: string, to: string): void {
+    this.moved.set(`${origFile}\0${origName}`, to);
   }
   renameFile(from: string, to: string): void {
     this.files.set(from, to);
@@ -55,11 +65,6 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
   const ops = plan.ops;
   const of = <K extends Op["op"]>(k: K) => ops.filter((o): o is Extract<Op, { op: K }> => o.op === k);
 
-  for (const op of of("move")) {
-    fail("move-not-supported-yet", `moving ${op.file}:${op.name} to ${op.to} is not supported yet (milestone M4)`, op.file, "leave the declaration in its file for now");
-  }
-  if (report.diagnostics.length > 0) return report;
-
   // Phase 1: file renames.
   for (const op of of("renameFile")) {
     if (ws.exists(op.to)) {
@@ -72,7 +77,7 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
     ids.renameFile(op.from, op.to);
     report.applied.push(`file    ${op.from} → ${op.to}${changes.length > 0 ? ` (${changes.length} file(s) updated)` : ""}`);
   }
-  if (report.diagnostics.length > 0) return report;
+  if (hasErrors(report)) return report;
 
   // Phase 2: all renames in one batch against one snapshot.
   const requests: RenameRequest[] = [];
@@ -109,19 +114,44 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
       requests.push({ file, pos: p.name.getStart(sf), from: op.name, to: op.to, kind: "param", label: `parameter ${op.name} of ${op.file}:${op.member ? memberRef(op.owner, op.member, op.static) : op.owner}` });
     }
   }
-  if (report.diagnostics.length > 0) return report;
+  if (hasErrors(report)) return report;
   if (requests.length > 0) {
     const r = computeRenames(ws, requests);
     report.diagnostics.push(...r.diagnostics);
-    if (report.diagnostics.length > 0) return report;
+    if (hasErrors(report)) return report;
     for (const [file, edits] of r.edits) ws.edit(file, edits);
     for (const f of after) f();
     requests.forEach((req, i) => report.applied.push(`rename  ${req.label} → ${req.to} (${r.counts[i]} reference${r.counts[i] === 1 ? "" : "s"})`));
   }
 
-  // Phase 3: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
+  // Phase 3: moves, all in one batch.
+  const moveOps = of("move");
+  if (moveOps.length > 0) {
+    const r = computeMoves(
+      ws,
+      moveOps.map((op) => ({ file: ids.file(op.file), name: ids.name(op.file, op.name), to: op.to, label: `${op.file}:${op.name}` })),
+    );
+    report.diagnostics.push(...r.diagnostics);
+    if (hasErrors(report)) return report;
+    try {
+      for (const [file, edits] of r.edits) ws.edit(file, edits);
+    } catch (e) {
+      if (!(e instanceof EditConflictError)) throw e;
+      fail("internal-edit-conflict", `husk computed overlapping edits for the moves (${e.message}); this is a husk bug, please report it`);
+      return report;
+    }
+    for (const op of moveOps) {
+      ids.moveTo(op.file, op.name, op.to);
+      report.applied.push(`move    ${op.file}:${op.name} → ${op.to}`);
+    }
+    for (const a of r.autoExported) {
+      report.diagnostics.push({ severity: "info", code: "export-added", message: `exported ${a.name} in ${a.file}: ${a.reason}`, file: a.file });
+    }
+  }
+
+  // Phase 4: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
   for (const op of of("setExport")) {
-    const file = ids.file(op.file);
+    const file = ids.fileOf(op.file, op.name);
     const name = ids.name(op.file, op.name);
     const sf = ws.sourceFile(file);
     const top = findTopLevel(sf, name);
@@ -149,9 +179,9 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
       fail("cannot-export", `${file}:${name}: ${e.message}`, file);
     }
   }
-  if (report.diagnostics.length > 0) return report;
+  if (hasErrors(report)) return report;
 
-  // Phase 4: reorders (orders already use final names and paths).
+  // Phase 5: reorders (orders already use final names and paths).
   for (const op of of("reorder")) {
     try {
       ws.write(op.file, reorderTopLevel(op.file, ws.read(op.file), op.order));
@@ -170,11 +200,11 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
       fail("cannot-reorder", e.message, op.file);
     }
   }
-  if (report.diagnostics.length > 0) return report;
+  if (hasErrors(report)) return report;
 
-  // Phase 5: docs.
+  // Phase 6: docs.
   for (const op of of("doc")) {
-    const file = ids.file(op.file);
+    const file = ids.fileOf(op.file, op.name);
     const name = ids.name(op.file, op.name);
     const sf = parseSource(file, ws.read(file));
     const top = findTopLevel(sf, name);

@@ -1,0 +1,7 @@
+// @file src/a.ts
+export const keep = 1;
+
+// @file src/b.ts
+function format() {…}
+export const y = format();
+export function format[was src/a.ts:format]() {…}

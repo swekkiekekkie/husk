@@ -1,0 +1,8 @@
+// @file src/a.ts
+export const keep = 1;
+
+// @file src/types.ts
+export interface User {
+  id: string;
+}
+export type Id = User["id"];

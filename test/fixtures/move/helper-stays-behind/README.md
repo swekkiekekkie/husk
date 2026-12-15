@@ -1,0 +1,1 @@
+S1 case 1. Moving `foo`, which uses a private helper, to an existing file: the helper gets `export` (reported as info) and is imported by the target; importers (named, aliased, type-only) are rewired; the source still uses `foo`, so it imports it back, and the resulting a↔b cycle is warned about. The doc comment travels verbatim.

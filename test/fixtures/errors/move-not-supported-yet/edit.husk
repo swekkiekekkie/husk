@@ -1,6 +1,0 @@
-// @file src/a.ts
-export const keep = 1;
-
-// @file src/b.ts
-export const other = 2;
-export function foo() {…}

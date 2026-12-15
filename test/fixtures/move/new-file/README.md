@@ -1,0 +1,1 @@
+S1 case 7. Moving to a new file in another directory: the moved code's imports come along (a package import, a relative import re-pointed from the new location, a type-only import); imports only the moved code used are removed from the source; an unused import that was already there stays.

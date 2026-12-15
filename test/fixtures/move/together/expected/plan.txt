@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  move         src/a.ts:normalize → src/text.ts
+  move         src/a.ts:slug → src/text.ts

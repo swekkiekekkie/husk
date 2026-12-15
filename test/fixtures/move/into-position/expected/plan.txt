@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  move         src/a.ts:first → src/b.ts
+  reorder      src/b.ts [first, second]

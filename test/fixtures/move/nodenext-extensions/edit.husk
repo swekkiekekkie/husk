@@ -1,0 +1,6 @@
+// @file src/a.ts
+export const x = 1;
+
+// @file src/b.ts
+export const existing = 1;
+export function foo() {…}

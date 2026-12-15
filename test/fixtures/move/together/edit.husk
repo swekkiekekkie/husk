@@ -1,0 +1,6 @@
+// @file src/a.ts
+export const keep = 1;
+
+// @file src/text.ts
+function normalize(s: string) {…}
+export function slug(s: string) {…}

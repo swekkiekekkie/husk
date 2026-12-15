@@ -1,0 +1,5 @@
+// @file src/a.ts
+export const x = 1;
+
+// @file src/io/load.ts
+export function load(c: Config): string {…}
