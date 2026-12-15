@@ -1,0 +1,2 @@
+// @file src/version.ts [was src/util.ts]
+export const VERSION = 1;

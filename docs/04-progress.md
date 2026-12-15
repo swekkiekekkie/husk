@@ -2,6 +2,59 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — M3 (apply engine), branch `m3-apply-engine`
+
+**Built**
+- `src/engine/workspace.ts`: an in-memory overlay over the project plus a TypeScript language service (tsconfig honoured, `allowJs` forced). It tracks original texts and file renames, and nothing touches the disk.
+- `src/engine/locate.ts`: finds the declaration, member or parameter an op refers to, using the outline's grouping rules (overload groups, hidden implementations).
+- `src/apply/rename.ts`: **batch renames against one snapshot** (so swaps and chains work), plus conflict checks TS doesn't do:
+  - the new name visible in scope at any reference (`getSymbolsInScope`), except for swap partners;
+  - two renames landing on the same name in one file;
+  - a member name already present on the container, including inherited ones.
+- `src/apply/arrange.ts`: reorders of top-level items and members. Items fill "slots", and each slot keeps its own leading whitespace. Comments directly above a declaration, and trailing same-line comments, travel with it. File headers, imports, re-exports and folded export lists never move. Overloads move together with their implementation.
+- `src/apply/decledit.ts`: doc replace/add/remove, re-indented to the target; `export` / `export default` toggles.
+- `src/apply/apply.ts`: the phase orchestrator (file renames → renames → exports → reorders → docs), mapping original identities to current ones.
+- `src/apply/commit.ts`: dirty-tree guard, **two-phase atomic write** (all temp files first; any failure removes them and changes nothing), and `git mv` for tracked files.
+- `src/util/unidiff.ts`: dependency-free unified diff for `--dry-run`, with a property test that applying the printed hunks reproduces the new text.
+- `husk apply [--dry-run] [--force] [--json]`. After writing, outlines are regenerated.
+
+**Findings and decisions**
+- **Rename semantics** (spike S2b, in `docs/spikes/s1-move-to-file.md`):
+  - Prefix/suffix text is on, so shorthand properties and destructuring keep the object shape (`{ id }` → `{ id: userId }`).
+  - Aliases TS adds at export specifiers just to keep the old public name are dropped, and the rename cascades to that export's consumers. A husk rename changes the name everywhere.
+  - Aliases the author wrote are kept.
+- Default imports whose local name equals the old name follow a rename (TS behaviour); differently named default imports don't.
+- `setExport` that would break importers (`export-in-use`) is refused. Changing a declaration exported through an `export { … }` list isn't supported yet.
+- Moves are planned but refused at apply time (`move-not-supported-yet`) until M4.
+- **Diff improvements found by fixture review:**
+  - member renames now count when comparing other outline text (`Color.Red` → `Color.Crimson` elsewhere is accepted);
+  - docs are compared modulo renames, so updating `{@link parse}` alongside the rename isn't a separate doc edit.
+- Member notation is now TS-like everywhere: `Repo#find` (instance), `Repo.create` (static), `Repo.#rows` (private).
+
+**Tests:** 451 passing.
+- **Fixture harness** (`test/fixtures.test.ts`) with 25 cases in `rename/`, `reorder/`, `file/`, `doc/`, `export/`, `errors/`. Each successful case runs these oracles:
+  - O1: golden tree;
+  - O2: no new type errors;
+  - O3: closure, i.e. re-outlining the result gives the edited outline modulo the plan's renames, with documented per-case exemptions (one: the shorthand-key case);
+  - O5: idempotence;
+  - O7: untouched files stay byte-identical.
+
+  Error cases assert the exact message and that nothing was written. All goldens were reviewed by hand. `HUSK_UPDATE=1` regenerates them.
+- **Apply command tests:**
+  - dry-run writes nothing;
+  - plan errors write nothing;
+  - the dirty-tree guard and `--force`;
+  - atomicity under an injected write failure (`HUSK_FAULT_AFTER_WRITES`);
+  - `git mv` history;
+  - CLI output.
+- **Dogfood:** a dry run renaming `normalizeWs` finds all 11 references across 5 files of husk itself.
+
+**Not yet / next**
+- M4: moves (husk's own mover), import style, unused-import cleanup.
+- M5: overload/implementation parameter propagation and `@param` consistency; propagation to interface implementations.
+- Renaming a member onto a name a *subclass* already uses (which would create an accidental override) isn't detected yet.
+- `--verify` (type-check before and after) is only implemented inside the test harness so far (M6).
+
 ## 2026-12-15 — M2 (diff → plan), branch `m2-diff-plan`
 
 **Built**

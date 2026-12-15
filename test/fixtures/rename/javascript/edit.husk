@@ -1,0 +1,2 @@
+// @file src/lib.js
+export function toSlug[was slugify](s) {…}

@@ -1,0 +1,4 @@
+husk plan: 3 ops, 0 errors, 0 warnings
+  doc          src/a.ts:a
+  doc          src/a.ts:b
+  doc          src/a.ts:c (removed)

@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  doc          src/a.ts:A#m
+  doc          src/a.ts:A#n

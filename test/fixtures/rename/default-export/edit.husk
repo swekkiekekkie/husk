@@ -1,0 +1,3 @@
+// @file src/greet.ts
+export default function salute[was greet](name: string): string {…}
+export const again = salute("x");

@@ -1,0 +1,1 @@
+Renaming a named default-exported function renames its own references. Default imports whose local name equals the old name follow the rename (TypeScript treats them as the same name); default imports under another local name (`hello`) are left alone.

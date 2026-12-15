@@ -1,0 +1,2 @@
+src/a.ts error name-conflict: renaming src/a.ts:A#x to y: A already has a member named y
+  fix: choose a different name than y

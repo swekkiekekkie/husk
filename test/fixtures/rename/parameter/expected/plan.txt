@@ -1,0 +1,2 @@
+husk plan: 1 op, 0 errors, 0 warnings
+  rename-param src/a.ts:make(id) → userId

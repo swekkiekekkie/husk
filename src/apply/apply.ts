@@ -1,0 +1,195 @@
+/**
+ * Apply a plan to an in-memory workspace (design §7.2). Nothing is written to disk here.
+ *
+ * Phases run in plan order: file renames → renames (one batch) → exports → reorders → docs.
+ * Ops name their subjects by ORIGINAL path and name; this module keeps the maps from
+ * original to current identities as phases change them.
+ */
+import ts from "typescript";
+import type { Diagnostic } from "../model.ts";
+import { asContainer, findMembers, findParameter, findTopLevel, memberNameNode } from "../engine/locate.ts";
+import type { Workspace } from "../engine/workspace.ts";
+import { parseSource } from "../outline/syntax.ts";
+import { memberRef } from "../plan/format.ts";
+import type { Op, Plan } from "../plan/plan.ts";
+import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
+import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
+import { computeRenames, type RenameRequest } from "./rename.ts";
+
+export interface ApplyReport {
+  diagnostics: Diagnostic[];
+  /** One line per op that was applied, e.g. "rename src/a.ts:foo → bar (12 refs)". */
+  applied: string[];
+}
+
+class Identities {
+  private readonly files = new Map<string, string>();
+  private readonly names = new Map<string, string>();
+  private readonly members = new Map<string, string>();
+
+  file(orig: string): string {
+    return this.files.get(orig) ?? orig;
+  }
+  renameFile(from: string, to: string): void {
+    this.files.set(from, to);
+  }
+  name(origFile: string, orig: string): string {
+    return this.names.get(`${origFile}\0${orig}`) ?? orig;
+  }
+  renameName(origFile: string, orig: string, to: string): void {
+    this.names.set(`${origFile}\0${orig}`, to);
+  }
+  member(origFile: string, owner: string, isStatic: boolean, orig: string): string {
+    return this.members.get(`${origFile}\0${owner}\0${isStatic}\0${orig}`) ?? orig;
+  }
+  renameMember(origFile: string, owner: string, isStatic: boolean, orig: string, to: string): void {
+    this.members.set(`${origFile}\0${owner}\0${isStatic}\0${orig}`, to);
+  }
+}
+
+export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
+  const report: ApplyReport = { diagnostics: [], applied: [] };
+  const fail = (code: string, message: string, file?: string, fix?: string) =>
+    report.diagnostics.push({ severity: "error", code, message, ...(file ? { file } : {}), ...(fix ? { fix } : {}) });
+  const ids = new Identities();
+  const ops = plan.ops;
+  const of = <K extends Op["op"]>(k: K) => ops.filter((o): o is Extract<Op, { op: K }> => o.op === k);
+
+  for (const op of of("move")) {
+    fail("move-not-supported-yet", `moving ${op.file}:${op.name} to ${op.to} is not supported yet (milestone M4)`, op.file, "leave the declaration in its file for now");
+  }
+  if (report.diagnostics.length > 0) return report;
+
+  // Phase 1: file renames.
+  for (const op of of("renameFile")) {
+    if (ws.exists(op.to)) {
+      fail("file-rename-conflict", `cannot rename ${op.from} to ${op.to}: it already exists`, op.from);
+      continue;
+    }
+    const changes = ws.service.getEditsForFileRename(ws.abs(op.from), ws.abs(op.to), ts.getDefaultFormatCodeSettings("\n"), {});
+    ws.applyFileChanges(changes);
+    ws.renameFile(op.from, op.to);
+    ids.renameFile(op.from, op.to);
+    report.applied.push(`file    ${op.from} → ${op.to}${changes.length > 0 ? ` (${changes.length} file(s) updated)` : ""}`);
+  }
+  if (report.diagnostics.length > 0) return report;
+
+  // Phase 2: all renames in one batch against one snapshot.
+  const requests: RenameRequest[] = [];
+  const after: Array<() => void> = [];
+  for (const op of ops) {
+    if (op.op !== "rename" && op.op !== "renameMember" && op.op !== "renameParam") continue;
+    const file = ids.file(op.file);
+    const sf = ws.sourceFile(file);
+    if (op.op === "rename") {
+      const top = findTopLevel(sf, op.name);
+      if (!top?.nameNode) {
+        fail("cannot-rename", `cannot find a renamable declaration ${op.name} in ${file}`, file);
+        continue;
+      }
+      requests.push({ file, pos: top.nameNode.getStart(sf), from: op.name, to: op.to, kind: "symbol", label: `${op.file}:${op.name}` });
+      after.push(() => ids.renameName(op.file, op.name, op.to));
+    } else if (op.op === "renameMember") {
+      const top = findTopLevel(sf, op.owner);
+      const c = asContainer(top?.statements[0]);
+      const nameNode = c && findMembers(c, op.member, op.static, sf).map(memberNameNode).find((n) => n !== undefined);
+      if (!c || !nameNode) {
+        fail("cannot-rename", `cannot find member ${memberRef(op.owner, op.member, op.static)} in ${file}`, file);
+        continue;
+      }
+      requests.push({ file, pos: nameNode.getStart(sf), from: op.member, to: op.to, kind: "member", label: `${op.file}:${memberRef(op.owner, op.member, op.static)}`, containerPos: c.name!.getStart(sf), isStatic: op.static });
+      after.push(() => ids.renameMember(op.file, op.owner, op.static, op.member, op.to));
+    } else {
+      const member = op.member === undefined ? undefined : { name: op.member, static: op.static ?? false };
+      const p = findParameter(sf, op.owner, member, op.signature, op.index);
+      if (!p || !ts.isIdentifier(p.name)) {
+        fail("cannot-rename", `cannot find parameter ${op.name} of ${op.member ? memberRef(op.owner, op.member, op.static) : op.owner} in ${file}`, file);
+        continue;
+      }
+      requests.push({ file, pos: p.name.getStart(sf), from: op.name, to: op.to, kind: "param", label: `parameter ${op.name} of ${op.file}:${op.member ? memberRef(op.owner, op.member, op.static) : op.owner}` });
+    }
+  }
+  if (report.diagnostics.length > 0) return report;
+  if (requests.length > 0) {
+    const r = computeRenames(ws, requests);
+    report.diagnostics.push(...r.diagnostics);
+    if (report.diagnostics.length > 0) return report;
+    for (const [file, edits] of r.edits) ws.edit(file, edits);
+    for (const f of after) f();
+    requests.forEach((req, i) => report.applied.push(`rename  ${req.label} → ${req.to} (${r.counts[i]} reference${r.counts[i] === 1 ? "" : "s"})`));
+  }
+
+  // Phase 3: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
+  for (const op of of("setExport")) {
+    const file = ids.file(op.file);
+    const name = ids.name(op.file, op.name);
+    const sf = ws.sourceFile(file);
+    const top = findTopLevel(sf, name);
+    if (!top) {
+      fail("cannot-export", `cannot find ${name} in ${file}`, file);
+      continue;
+    }
+    if (op.from !== "no" && top.nameNode) {
+      const importers = new Set(
+        (ws.service.findReferences(ws.abs(file), top.nameNode.getStart(sf)) ?? [])
+          .flatMap((r) => r.references)
+          .map((r) => ws.rel(r.fileName))
+          .filter((f) => f !== file),
+      );
+      if (importers.size > 0) {
+        fail("export-in-use", `${name} is used by ${[...importers].join(", ")}; making it ${op.to === "no" ? "non-exported" : `a ${op.to} export`} would break them`, file, "keep the export as it is");
+        continue;
+      }
+    }
+    try {
+      ws.edit(file, exportEdits(sf, top.statements, op.from, op.to));
+      report.applied.push(`export  ${op.file}:${op.name} ${op.from} → ${op.to}`);
+    } catch (e) {
+      if (!(e instanceof DeclEditError)) throw e;
+      fail("cannot-export", `${file}:${name}: ${e.message}`, file);
+    }
+  }
+  if (report.diagnostics.length > 0) return report;
+
+  // Phase 4: reorders (orders already use final names and paths).
+  for (const op of of("reorder")) {
+    try {
+      ws.write(op.file, reorderTopLevel(op.file, ws.read(op.file), op.order));
+      report.applied.push(`reorder ${op.file}`);
+    } catch (e) {
+      if (!(e instanceof ArrangeError)) throw e;
+      fail("cannot-reorder", e.message, op.file);
+    }
+  }
+  for (const op of of("reorderMembers")) {
+    try {
+      ws.write(op.file, reorderMembers(op.file, ws.read(op.file), op.owner, op.order));
+      report.applied.push(`reorder ${op.file}:${op.owner}`);
+    } catch (e) {
+      if (!(e instanceof ArrangeError)) throw e;
+      fail("cannot-reorder", e.message, op.file);
+    }
+  }
+  if (report.diagnostics.length > 0) return report;
+
+  // Phase 5: docs.
+  for (const op of of("doc")) {
+    const file = ids.file(op.file);
+    const name = ids.name(op.file, op.name);
+    const sf = parseSource(file, ws.read(file));
+    const top = findTopLevel(sf, name);
+    let node: ts.Node | undefined = top?.statements[0];
+    if (op.member !== undefined) {
+      const c = asContainer(top?.statements[0]);
+      const memberNow = ids.member(op.file, op.name, op.static ?? false, op.member);
+      node = c ? findMembers(c, memberNow, op.static ?? false, sf)[0] : undefined;
+    }
+    if (!node) {
+      fail("cannot-edit-doc", `cannot find ${op.member ? memberRef(name, op.member, op.static) : name} in ${file}`, file);
+      continue;
+    }
+    ws.edit(file, docEdits(sf, node, op.doc));
+    report.applied.push(`doc     ${op.file}:${op.member ? memberRef(op.name, op.member, op.static) : op.name}`);
+  }
+  return report;
+}

@@ -37,3 +37,17 @@ TypeScript **6.0.3**.
 3. Rename via `findRenameLocations` is confirmed sufficient, including JSDoc links and shorthand.
 4. Barrels and default exports are explicit work items for our mover, with ✱ fixtures from the testing plan.
 5. Import cycles caused by exporting a helper back from the source are real and common. R3 has to be in M4, not later.
+
+---
+
+# Spike S2b: rename semantics (`spikes/s2-rename-options.ts`)
+
+Date: 2026-12-15, during M3.
+
+| Preference | Imports | Shorthand `{ foo }` | Destructuring `{ name } = row` | `export { foo } from` / `export { local }` |
+|---|---|---|---|---|
+| `providePrefixAndSuffixTextForRename: true` | ✅ renamed, no alias | ✅ `{ foo: bar }` | ✅ `{ title: name }` | ⚠ public name kept: `bar as foo` |
+| … plus `useAliasesForRenames: false` | same | same | same | same |
+| `providePrefixAndSuffixTextForRename: false` | ✅ | ❌ object shape changes | ❌ **broken code** | ✅ `export { bar }`, but consumers not renamed |
+
+**Rule husk implements:** use prefix/suffix text. Where TS introduces an alias at an export specifier just to keep the old public name (suffix ` as old` or prefix `old as `), emit the plain new name instead, and **cascade**: `findRenameLocations` on that specifier returns the consumers of the re-exported or list-exported name, which are renamed too. Aliases the author wrote (`export { foo as fooAgain }`) are untouched, so the public name `fooAgain` stays.

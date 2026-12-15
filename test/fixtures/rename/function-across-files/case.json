@@ -1,0 +1,5 @@
+{
+  "closureExempt": {
+    "src/app.ts": "the shorthand property keeps its key: `{ getUser }` becomes `{ getUser: fetchUser }`, so the outline text differs from a plain rename"
+  }
+}

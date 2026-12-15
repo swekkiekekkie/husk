@@ -1,0 +1,2 @@
+// @file src/Button.tsx
+export function PrimaryButton[was Button](props: { label: string }) {…}

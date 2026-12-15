@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  rename       src/math.ts:min → max
+  rename       src/math.ts:max → min

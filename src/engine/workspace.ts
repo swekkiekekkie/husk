@@ -1,0 +1,198 @@
+/**
+ * An in-memory overlay over the project's files plus a TypeScript language service on top
+ * (design §7.1). All apply phases edit the overlay; nothing touches the disk until commit.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import ts from "typescript";
+import { toPosix } from "../util/text.ts";
+
+export interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export class EditConflictError extends Error {}
+
+/** Apply non-overlapping edits (spans refer to the original text). */
+export function applyEdits(text: string, edits: readonly TextEdit[]): string {
+  const sorted = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.start - b.e.start || a.i - b.i);
+  let out = "";
+  let pos = 0;
+  for (const { e } of sorted) {
+    if (e.start < pos) throw new EditConflictError(`overlapping edits at offset ${e.start}`);
+    out += text.slice(pos, e.start) + e.text;
+    pos = e.end;
+  }
+  return out + text.slice(pos);
+}
+
+const DEFAULT_OPTIONS: ts.CompilerOptions = {
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  jsx: ts.JsxEmit.Preserve,
+  strict: true,
+  skipLibCheck: true,
+};
+
+export interface WorkspaceOptions {
+  root: string;
+  /** tsconfig path relative to root; ignored when missing. */
+  tsconfig?: string;
+  /** Repo-relative source files that must be part of the program (husk's scan). */
+  sources: string[];
+}
+
+export class Workspace {
+  readonly root: string;
+  readonly service: ts.LanguageService;
+  readonly options: ts.CompilerOptions;
+  private readonly overlay = new Map<string, { text: string; version: number }>();
+  private readonly deleted = new Set<string>();
+  private readonly diskCache = new Map<string, string | undefined>();
+  private readonly rootFiles: Set<string>;
+  /** Original (disk) text of every file the overlay changed; null for files that did not exist. */
+  private readonly originals = new Map<string, string | null>();
+  readonly renames: Array<{ from: string; to: string }> = [];
+
+  constructor(opts: WorkspaceOptions) {
+    this.root = resolve(opts.root);
+    const configPath = opts.tsconfig ? join(this.root, opts.tsconfig) : undefined;
+    let options: ts.CompilerOptions = { ...DEFAULT_OPTIONS };
+    let configFiles: string[] = [];
+    if (configPath && existsSync(configPath)) {
+      const read = ts.readConfigFile(configPath, ts.sys.readFile);
+      if (!read.error) {
+        const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath));
+        options = parsed.options;
+        configFiles = parsed.fileNames;
+      }
+    }
+    // husk must see JS sources too, and never emits.
+    this.options = { ...options, allowJs: true, checkJs: options.checkJs ?? false, noEmit: true, declaration: false, composite: false, incremental: false };
+    this.rootFiles = new Set([...configFiles.map((f) => resolve(f)), ...opts.sources.map((s) => this.abs(s))]);
+
+    const host: ts.LanguageServiceHost = {
+      getScriptFileNames: () => [...this.rootFiles],
+      getScriptVersion: (f) => String(this.overlay.get(resolve(f))?.version ?? 0),
+      getScriptSnapshot: (f) => {
+        const t = this.readAbs(resolve(f));
+        return t === undefined ? undefined : ts.ScriptSnapshot.fromString(t);
+      },
+      getCurrentDirectory: () => this.root,
+      getCompilationSettings: () => this.options,
+      getDefaultLibFileName: (o) => ts.getDefaultLibFilePath(o),
+      fileExists: (f) => this.readAbs(resolve(f)) !== undefined,
+      readFile: (f) => this.readAbs(resolve(f)),
+      directoryExists: (d) => ts.sys.directoryExists(d) || [...this.overlay.keys()].some((k) => k.startsWith(`${resolve(d)}/`)),
+      getDirectories: (d) => ts.sys.getDirectories(d),
+      readDirectory: (p, ext, ex, inc, depth) => ts.sys.readDirectory(p, ext, ex, inc, depth),
+      useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+    };
+    this.service = ts.createLanguageService(host, ts.createDocumentRegistry());
+  }
+
+  abs(rel: string): string {
+    return isAbsolute(rel) ? resolve(rel) : resolve(this.root, rel);
+  }
+
+  rel(abs: string): string {
+    return toPosix(relative(this.root, abs));
+  }
+
+  private readAbs(abs: string): string | undefined {
+    if (this.deleted.has(abs)) return undefined;
+    const o = this.overlay.get(abs);
+    if (o) return o.text;
+    if (!this.diskCache.has(abs)) {
+      let t: string | undefined;
+      try {
+        t = readFileSync(abs, "utf8");
+      } catch {
+        t = undefined;
+      }
+      this.diskCache.set(abs, t);
+    }
+    return this.diskCache.get(abs);
+  }
+
+  /** Current text of a repo-relative file. */
+  read(rel: string): string {
+    const t = this.readAbs(this.abs(rel));
+    if (t === undefined) throw new Error(`no such file: ${rel}`);
+    return t;
+  }
+
+  exists(rel: string): boolean {
+    return this.readAbs(this.abs(rel)) !== undefined;
+  }
+
+  write(rel: string, text: string): void {
+    const abs = this.abs(rel);
+    if (!this.originals.has(abs)) this.originals.set(abs, this.deleted.has(abs) ? null : (this.readAbs(abs) ?? null));
+    this.deleted.delete(abs);
+    const prev = this.overlay.get(abs);
+    this.overlay.set(abs, { text, version: (prev?.version ?? 0) + 1 });
+    this.rootFiles.add(abs);
+  }
+
+  edit(rel: string, edits: readonly TextEdit[]): void {
+    if (edits.length === 0) return;
+    this.write(rel, applyEdits(this.read(rel), edits));
+  }
+
+  /** Apply a batch of TS file text changes (spans refer to the current overlay text). */
+  applyFileChanges(changes: readonly ts.FileTextChanges[]): void {
+    const byFile = new Map<string, TextEdit[]>();
+    for (const fc of changes) {
+      const list = byFile.get(fc.fileName) ?? [];
+      for (const c of fc.textChanges) list.push({ start: c.span.start, end: c.span.start + c.span.length, text: c.newText });
+      byFile.set(fc.fileName, list);
+    }
+    for (const [f, edits] of byFile) {
+      const rel = this.rel(resolve(f));
+      if (!this.exists(rel)) this.write(rel, applyEdits("", edits));
+      else this.edit(rel, edits);
+    }
+  }
+
+  renameFile(from: string, to: string): void {
+    const text = this.read(from);
+    const absFrom = this.abs(from);
+    if (!this.originals.has(absFrom)) this.originals.set(absFrom, text);
+    this.overlay.delete(absFrom);
+    this.deleted.add(absFrom);
+    this.rootFiles.delete(absFrom);
+    this.write(to, text);
+    this.renames.push({ from, to });
+  }
+
+  /** Files whose content differs from disk: repo-relative path → new text (null = deleted). */
+  changes(): Map<string, string | null> {
+    const out = new Map<string, string | null>();
+    for (const [abs, original] of this.originals) {
+      const now = this.deleted.has(abs) ? null : (this.overlay.get(abs)?.text ?? null);
+      if (now !== original) out.set(this.rel(abs), now);
+    }
+    return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+
+  /** Original text of a changed file (null when it did not exist before). */
+  original(rel: string): string | null | undefined {
+    return this.originals.get(this.abs(rel));
+  }
+
+  program(): ts.Program {
+    const p = this.service.getProgram();
+    if (!p) throw new Error("language service has no program");
+    return p;
+  }
+
+  sourceFile(rel: string): ts.SourceFile {
+    const sf = this.program().getSourceFile(this.abs(rel));
+    if (!sf) throw new Error(`not part of the program: ${rel}`);
+    return sf;
+  }
+}

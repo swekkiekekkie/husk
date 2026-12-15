@@ -1,0 +1,2 @@
+src/a.ts error export-in-use: foo is used by src/b.ts; making it non-exported would break them
+  fix: keep the export as it is

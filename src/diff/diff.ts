@@ -61,6 +61,7 @@ class Differ {
   private readonly baseRefOf = new Map<Item, BaseRef>();
   private readonly base: readonly Section[];
   private readonly edited: readonly Section[];
+  private global: RenameMap = new Map();
 
   constructor(base: readonly Section[], edited: readonly Section[]) {
     this.base = base;
@@ -77,6 +78,7 @@ class Differ {
     this.indexBase();
     this.matchItems();
     const renames = this.globalRenames();
+    this.global = renames;
     this.comparePairs(renames);
     this.checkPinned(renames);
     this.arrangement();
@@ -266,7 +268,10 @@ class Differ {
 
   // ── comparisons ─────────────────────────────────────────────────────────────
 
-  /** Renames of top-level names, used to compare texts that mention renamed symbols. */
+  /**
+   * Renames of top-level names and members, used to compare texts that mention renamed symbols
+   * (e.g. `Color.Red` updated to `Color.Crimson` elsewhere in the outline).
+   */
   private globalRenames(): RenameMap {
     const map: RenameMap = new Map();
     for (const [e, b] of this.matchOf) {
@@ -274,6 +279,7 @@ class Differ {
         const old = b.item.names[i];
         if (old !== undefined && old !== n) addRename(map, n, old);
       });
+      for (const m of e.item.members) if (m.was !== undefined && m.was !== m.name) addRename(map, m.name, m.was);
     }
     return map;
   }
@@ -335,7 +341,7 @@ class Differ {
     if (bi.exported !== ei.exported) this.ops.push({ op: "setExport", file: path, name: display, from: bi.exported, to: ei.exported });
 
     // Doc.
-    if (normDoc(bi.doc) !== normDoc(ei.doc)) this.ops.push({ op: "doc", file: path, name: display, doc: ei.doc });
+    if (normDoc(bi.doc) !== normDoc(ei.doc, global)) this.ops.push({ op: "doc", file: path, name: display, doc: ei.doc });
 
     // Parameters (top-level function-likes).
     const local: RenameMap = new Map();
@@ -483,7 +489,7 @@ class Differ {
           this.ops.push({ op: "renameMember", file: path, owner, member: bm.name, static: bm.static, to: em.name });
         }
       }
-      if (normDoc(bm.doc) !== normDoc(em.doc)) {
+      if (normDoc(bm.doc) !== normDoc(em.doc, mergeRenames(this.global, local))) {
         this.ops.push({ op: "doc", file: path, name: owner, member: bm.name || bm.kind, static: bm.static, doc: em.doc });
       }
     }
@@ -595,7 +601,8 @@ class Differ {
   }
 }
 
-function memberKey(m: Member): string {
+/** Key of a member in `reorderMembers` orders. */
+export function memberKey(m: { name: string; kind: Member["kind"]; static: boolean }): string {
   const name = m.name || m.kind;
   const prefix = m.static ? "static " : "";
   if (m.kind === "getter") return `${prefix}get ${name}`;
@@ -603,8 +610,19 @@ function memberKey(m: Member): string {
   return `${prefix}${name}`;
 }
 
-function normDoc(d: string | null): string | null {
-  return d === null ? null : normalizeWs(d);
+/**
+ * Whitespace-normalized doc text. With `renames`, words in an EDITED doc that are new names map
+ * back to the old ones: updating `{@link parse}` to `{@link parseNumber}` alongside the rename
+ * is not a doc edit (the rename itself updates the link).
+ */
+function normDoc(d: string | null, renames?: RenameMap): string | null {
+  if (d === null) return null;
+  const n = normalizeWs(d);
+  if (!renames || renames.size === 0) return n;
+  return n.replace(/[\p{L}$_#][\p{L}\p{N}$_]*/gu, (w) => {
+    const olds = renames.get(w);
+    return olds && olds.size === 1 ? [...olds][0]! : w;
+  });
 }
 
 function isIdentifier(s: string): boolean {

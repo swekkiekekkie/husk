@@ -1,0 +1,6 @@
+// @file src/color.ts
+export enum Color {
+  Crimson[was Red],
+  Green,
+}
+export const fav = Color.Crimson;

@@ -1,0 +1,5 @@
+husk plan: 4 ops, 0 errors, 0 warnings
+  rename       src/repo.ts:Repo.#rows → #items
+  rename       src/repo.ts:Repo.create → make
+  rename       src/repo.ts:Repo#find → findAt
+  rename       src/repo.ts:Repo#size → count

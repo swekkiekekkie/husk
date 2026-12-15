@@ -1,0 +1,7 @@
+// @file src/a.ts
+export const third = 3;
+// (comments inside outlines are ignored)
+export function second() {…}
+
+/** First. */
+export function first() {…}

@@ -1,0 +1,4 @@
+// @file src/a.ts
+export function hidden() {…}
+function unused() {…}
+export const used = hidden();

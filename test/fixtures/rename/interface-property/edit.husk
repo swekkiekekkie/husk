@@ -1,0 +1,5 @@
+// @file src/types.ts
+export interface Book {
+  title[was name]: string;
+  pages: number;
+}

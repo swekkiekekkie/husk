@@ -1,0 +1,4 @@
+src/b.ts:1:10 error name-conflict: renaming src/a.ts:foo to bar would collide with an existing bar visible at src/b.ts:1:10
+  fix: choose a different name than bar, or rename the existing bar too
+src/b.ts:3:18 error name-conflict: renaming src/a.ts:foo to bar would collide with an existing bar visible at src/b.ts:3:18
+  fix: choose a different name than bar, or rename the existing bar too

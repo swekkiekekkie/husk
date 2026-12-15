@@ -1,0 +1,2 @@
+// @file src/users.ts [was src/user.ts]
+export function fetchUser[was getUser](id: string) {…}

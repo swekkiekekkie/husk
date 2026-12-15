@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  export       src/a.ts:hidden no → named
+  export       src/a.ts:unused named → no

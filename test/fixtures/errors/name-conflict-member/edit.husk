@@ -1,0 +1,5 @@
+// @file src/a.ts
+export class A {
+  y[was x] = 1;
+  y = 2;
+}

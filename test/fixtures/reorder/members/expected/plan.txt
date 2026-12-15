@@ -1,0 +1,3 @@
+husk plan: 2 ops, 0 errors, 0 warnings
+  reorder      src/a.ts:Calc [reset, add, total]
+  reorder      src/a.ts:Shape [name, area]

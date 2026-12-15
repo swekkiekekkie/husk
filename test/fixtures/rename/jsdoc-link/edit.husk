@@ -1,0 +1,4 @@
+// @file src/a.ts
+export function parseNumber[was parse](s: string): number {…}
+/** Like {@link parseNumber}, but never NaN. */
+export function parseSafe(s: string): number {…}

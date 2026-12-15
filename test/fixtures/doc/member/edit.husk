@@ -1,0 +1,9 @@
+// @file src/a.ts
+export class A {
+  /**
+   * New, multi-line.
+   */
+  m(): void {}
+  /** Added. */
+  n(): void {}
+}

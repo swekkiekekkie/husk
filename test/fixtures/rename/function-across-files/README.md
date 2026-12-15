@@ -1,0 +1,1 @@
+Renaming an exported function renames every reference: named and aliased imports (the alias stays), a barrel re-export (no `new as old` alias, the rename cascades to the barrel's consumers), `export *` consumers, call sites. A shorthand property keeps its key (`{ getUser: fetchUser }`).

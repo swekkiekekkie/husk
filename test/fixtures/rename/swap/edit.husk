@@ -1,0 +1,3 @@
+// @file src/math.ts
+export function max[was min](a: number, b: number): number {…}
+export function min[was max](a: number, b: number): number {…}

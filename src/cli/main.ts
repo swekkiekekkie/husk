@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { EXIT, runOutline, type OutlineResult } from "../commands/outline.ts";
+import { runApply } from "../commands/apply.ts";
 import { runPlan } from "../commands/plan.ts";
 import { formatDiagnostic, formatPlan } from "../plan/format.ts";
 import { ConfigError, loadConfig } from "../project/config.ts";
@@ -10,6 +11,7 @@ const HELP = `husk: refactor JS/TS codebases by editing a compact outline of the
 Usage:
   husk outline [--check] [--force] [--json]   generate or refresh outlines (keeps unapplied edits)
   husk plan [--json]                           show what the edited outlines would change
+  husk apply [--dry-run] [--force] [--json]    apply the edited outlines to the code
   husk reset [--json]                          discard all outline edits (regenerate from source)
   husk help
 
@@ -59,6 +61,24 @@ export async function main(argv: string[]): Promise<number> {
         const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
         const r = await runPlan(loadConfig(process.cwd()));
         process.stdout.write(values.json ? `${JSON.stringify(r.plan, null, 2)}\n` : formatPlan(r.plan));
+        return r.exitCode;
+      }
+      case "apply": {
+        const { values } = parseArgs({ args: rest, options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, json: { type: "boolean" } } });
+        const r = await runApply(loadConfig(process.cwd()), { dryRun: !!values["dry-run"], force: !!values.force });
+        if (values.json) {
+          process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+          return r.exitCode;
+        }
+        for (const d of r.diagnostics) process.stderr.write(`${formatDiagnostic(d)}\n`);
+        if (r.exitCode !== EXIT.ok) return r.exitCode;
+        if (r.plan.ops.length === 0) {
+          process.stdout.write("nothing to apply: the outlines match the code\n");
+          return r.exitCode;
+        }
+        if (values["dry-run"]) process.stdout.write(r.diff);
+        for (const line of r.applied) process.stdout.write(`${values["dry-run"] ? "would " : ""}${line}\n`);
+        if (!values["dry-run"]) process.stdout.write(`applied: ${r.written.length} file(s) written, ${r.renamed.length} renamed; outlines regenerated\n`);
         return r.exitCode;
       }
       default:

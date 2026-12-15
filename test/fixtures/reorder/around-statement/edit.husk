@@ -1,0 +1,4 @@
+// @file src/a.ts
+export function b() {…}
+console.log("loaded");
+export function a() {…}

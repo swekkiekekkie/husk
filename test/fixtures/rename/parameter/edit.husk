@@ -1,0 +1,3 @@
+// @file src/a.ts
+export function make(userId: string) {…}
+export function other(id: string) {…}

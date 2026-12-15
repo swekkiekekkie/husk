@@ -1,0 +1,8 @@
+// @file src/repo.ts
+export class Repo {
+  #items[was #rows]: string[] = [];
+  static make[was create](): Repo {…}
+  findAt[was find](i: number): string | undefined {…}
+  get count[was size](): number {…}
+  set count[was size](n: number) {…}
+}

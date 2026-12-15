@@ -1,0 +1,12 @@
+// @file src/a.ts
+export class Calc {
+  /** Reset. */
+  reset(): void {…}
+  add(n: number): this;
+  add(n: string): this;
+  total = 0;
+}
+export interface Shape {
+  name: string;
+  area: number;
+}

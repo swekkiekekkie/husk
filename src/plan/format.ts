@@ -6,8 +6,9 @@ export function formatDiagnostic(d: Diagnostic): string {
   return `${where}${d.severity} ${d.code}: ${d.message}${d.fix ? `\n  fix: ${d.fix}` : ""}`;
 }
 
-function memberRef(owner: string, member: string, isStatic?: boolean): string {
-  return `${owner}${isStatic ? "." : "#"}${member}`;
+/** TS-like member notation: `Repo#find` (instance), `Repo.create` (static), `Repo.#rows` (private). */
+export function memberRef(owner: string, member: string, isStatic?: boolean): string {
+  return `${owner}${isStatic || member.startsWith("#") ? "." : "#"}${member}`;
 }
 
 export function formatOp(op: Op): string {
