@@ -7,13 +7,14 @@
  */
 import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
-import { asContainer, findMembers, findParameter, findTopLevel, memberNameNode } from "../engine/locate.ts";
+import { asContainer, enclosingFunctionLike, findMembers, findParameter, findTopLevel, memberNameNode, nodeAt, visibleSignatures } from "../engine/locate.ts";
 import { EditConflictError, type Workspace } from "../engine/workspace.ts";
 import { parseSource } from "../outline/syntax.ts";
 import { memberRef } from "../plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
 import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
 import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
+import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
 import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 
@@ -57,7 +58,37 @@ class Identities {
   }
 }
 
-export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
+/** Source files of the project as repo-relative paths (no declaration files, nothing outside the root). */
+function projectFiles(ws: Workspace): string[] {
+  return ws
+    .program()
+    .getSourceFiles()
+    .filter((f) => !f.isDeclarationFile && !f.fileName.includes("/node_modules/"))
+    .map((f) => ws.rel(f.fileName))
+    .filter((p) => !p.startsWith(".."));
+}
+
+function snapshot(ws: Workspace, files: Map<string, string>): ModuleSnapshot {
+  const host: ts.ModuleResolutionHost = {
+    fileExists: (f) => files.has(ws.rel(f)),
+    readFile: (f) => files.get(ws.rel(f)),
+    directoryExists: (d) => ts.sys.directoryExists(d),
+    getCurrentDirectory: () => ws.root,
+  };
+  return {
+    files,
+    resolve: (from, spec) => {
+      const r = ts.resolveModuleName(spec, ws.abs(from), ws.options, host).resolvedModule;
+      if (!r || r.isExternalLibraryImport) return undefined;
+      const rel = ws.rel(r.resolvedFileName);
+      return files.has(rel) ? rel : undefined;
+    },
+  };
+}
+
+export const DEFAULT_SAFETY: SafetyOptions = { effectOrder: "warn", crossModule: "warn" };
+
+export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEFAULT_SAFETY): ApplyReport {
   const report: ApplyReport = { diagnostics: [], applied: [] };
   const fail = (code: string, message: string, file?: string, fix?: string) =>
     report.diagnostics.push({ severity: "error", code, message, ...(file ? { file } : {}), ...(fix ? { fix } : {}) });
@@ -115,6 +146,7 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
     }
   }
   if (hasErrors(report)) return report;
+  requests.push(...propagateParamRenames(ws, ops, ids, report));
   if (requests.length > 0) {
     const r = computeRenames(ws, requests);
     report.diagnostics.push(...r.diagnostics);
@@ -123,6 +155,10 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
     for (const f of after) f();
     requests.forEach((req, i) => report.applied.push(`rename  ${req.label} → ${req.to} (${r.counts[i]} reference${r.counts[i] === 1 ? "" : "s"})`));
   }
+
+  // Checkpoint for the evaluation-order checks: renames cannot change evaluation order, so the
+  // state after them is the baseline that moves and reorders are compared against.
+  const baselineFiles = new Map(projectFiles(ws).map((p) => [p, ws.read(p)] as const));
 
   // Phase 3: moves, all in one batch.
   const moveOps = of("move");
@@ -221,5 +257,92 @@ export function applyPlan(ws: Workspace, plan: Plan): ApplyReport {
     ws.edit(file, docEdits(sf, node, op.doc));
     report.applied.push(`doc     ${op.file}:${op.member ? memberRef(op.name, op.member, op.static) : op.name}`);
   }
+  if (hasErrors(report)) return report;
+
+  // Evaluation-order safety (design §6), on baseline vs final texts.
+  const finalFiles = new Map<string, string>();
+  for (const p of baselineFiles.keys()) if (ws.exists(p)) finalFiles.set(p, ws.read(p));
+  for (const [p, t] of ws.changes()) if (t !== null) finalFiles.set(p, t);
+  const changed = new Set([...finalFiles.keys()].filter((p) => baselineFiles.get(p) !== finalFiles.get(p)));
+  report.diagnostics.push(...checkEvalOrder(snapshot(ws, baselineFiles), snapshot(ws, finalFiles), changed, safety));
   return report;
+}
+
+/**
+ * Consistency service, apply side (design §5.6):
+ *  - a parameter renamed on an interface / type-literal / abstract member is renamed in every
+ *    implementation whose parameter at that position had the old name (others are reported);
+ *  - when every overload signature now agrees on a parameter's new name, the hidden
+ *    implementation's parameter follows if it had one of the old names.
+ */
+function propagateParamRenames(ws: Workspace, ops: Op[], ids: Identities, report: ApplyReport): RenameRequest[] {
+  const out: RenameRequest[] = [];
+  const params = ops.filter((o): o is Extract<Op, { op: "renameParam" }> => o.op === "renameParam");
+  const note = (message: string, file: string) => report.diagnostics.push({ severity: "info", code: "param-propagated", message, file });
+  const program = ws.program();
+  const seen = new Set<string>();
+
+  for (const op of params) {
+    if (op.member === undefined) continue;
+    const file = ids.file(op.file);
+    const sf = ws.sourceFile(file);
+    const c = asContainer(findTopLevel(sf, op.owner)?.statements[0]);
+    if (!c) continue;
+    const members = findMembers(c, op.member, op.static ?? false, sf);
+    const abstractish = ts.isInterfaceDeclaration(c) || ts.isTypeAliasDeclaration(c) || members.some((m) => ts.canHaveModifiers(m) && !!ts.getModifiers(m)?.some((x) => x.kind === ts.SyntaxKind.AbstractKeyword));
+    const nameNode = members.map(memberNameNode).find((n) => n !== undefined);
+    if (!abstractish || !nameNode) continue;
+    for (const impl of ws.service.getImplementationAtPosition(ws.abs(file), nameNode.getStart(sf)) ?? []) {
+      const isf = program.getSourceFile(impl.fileName);
+      if (!isf) continue;
+      const fn = enclosingFunctionLike(nodeAt(isf, impl.textSpan.start));
+      if (!fn || members.includes(fn as ts.Node)) continue;
+      const p = fn.parameters[op.index];
+      const where = `${ws.rel(impl.fileName)}:${isf.getLineAndCharacterOfPosition(fn.getStart(isf)).line + 1}`;
+      if (!p || !ts.isIdentifier(p.name)) continue;
+      if (p.name.text !== op.name) {
+        note(`not renaming parameter ${p.name.text} of the implementation at ${where}: it was not called ${op.name}`, ws.rel(impl.fileName));
+        continue;
+      }
+      const key = `${impl.fileName}:${p.name.getStart(isf)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ file: ws.rel(impl.fileName), pos: p.name.getStart(isf), from: op.name, to: op.to, kind: "param", label: `parameter ${op.name} of the implementation at ${where}` });
+      note(`renamed parameter ${op.name} → ${op.to} in the implementation at ${where} too`, ws.rel(impl.fileName));
+    }
+  }
+
+  // Overload implementations.
+  const groups = new Map<string, Array<Extract<Op, { op: "renameParam" }>>>();
+  for (const op of params) {
+    const k = `${op.file}\0${op.owner}\0${op.member ?? ""}\0${op.static ?? false}`;
+    groups.set(k, [...(groups.get(k) ?? []), op]);
+  }
+  for (const group of groups.values()) {
+    const op0 = group[0]!;
+    const file = ids.file(op0.file);
+    const sf = ws.sourceFile(file);
+    const top = findTopLevel(sf, op0.owner);
+    let decls: ts.SignatureDeclaration[] = [];
+    if (op0.member === undefined) decls = (top?.statements ?? []).filter((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s));
+    else {
+      const c = asContainer(top?.statements[0]);
+      if (c) decls = findMembers(c, op0.member, op0.static ?? false, sf).filter((m): m is ts.SignatureDeclaration => ts.isFunctionLike(m));
+    }
+    const visible = visibleSignatures(decls);
+    const impl = decls.find((d) => !visible.includes(d));
+    if (!impl) continue;
+    for (const index of new Set(group.map((o) => o.index))) {
+      const finals = visible.map((sig, k) => group.find((o) => o.signature === k && o.index === index)?.to ?? (sig.parameters[index]?.name.getText(sf) ?? ""));
+      const p = impl.parameters[index];
+      if (!p || !ts.isIdentifier(p.name)) continue;
+      const target = finals[0]!;
+      const olds = visible.map((sig) => sig.parameters[index]?.name.getText(sf));
+      if (finals.every((f) => f === target) && p.name.text !== target && olds.includes(p.name.text)) {
+        out.push({ file, pos: p.name.getStart(sf), from: p.name.text, to: target, kind: "param", label: `parameter ${p.name.text} of the implementation of ${op0.owner}` });
+        note(`all overloads of ${op0.owner} now call parameter ${index + 1} ${target}, so the implementation's ${p.name.text} is renamed too`, file);
+      }
+    }
+  }
+  return out;
 }

@@ -1,0 +1,5 @@
+// @file src/a.ts
+export function f(value: string): string;
+export function f(value: number): number;
+export function g(value: string): string;
+export function g(input: number): number;

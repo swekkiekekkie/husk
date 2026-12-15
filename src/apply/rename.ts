@@ -11,6 +11,7 @@
  */
 import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
+import { nodeAt } from "../engine/locate.ts";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
 
 export interface RenameRequest {
@@ -37,18 +38,6 @@ export interface RenameResult {
 
 const PREFS: ts.UserPreferences = { providePrefixAndSuffixTextForRename: true };
 
-/** Deepest node whose span contains [pos, pos+1). */
-function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
-  let node: ts.Node = sf;
-  for (;;) {
-    let next: ts.Node | undefined;
-    ts.forEachChild(node, (c) => {
-      if (!next && c.getStart(sf) <= pos && pos < c.end) next = c;
-    });
-    if (!next) return node;
-    node = next;
-  }
-}
 
 function insideJsDoc(node: ts.Node): boolean {
   for (let n: ts.Node | undefined = node; n; n = n.parent) if (ts.isJSDoc(n)) return true;

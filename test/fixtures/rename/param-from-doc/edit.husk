@@ -1,0 +1,7 @@
+// @file src/a.ts
+/**
+ * Loads one record.
+ * @param id the record id
+ * @param options extra options
+ */
+export function load(id: string, opts: { fresh: boolean }): string {…}

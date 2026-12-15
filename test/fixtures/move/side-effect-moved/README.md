@@ -1,0 +1,1 @@
+R4: a declaration with a load-time side effect moves to a module nothing imports at startup, so the side effect silently stops happening. Warned about; accepted here, and run.ts shows the registration no longer happens.

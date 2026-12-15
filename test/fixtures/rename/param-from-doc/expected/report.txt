@@ -1,0 +1,1 @@
+husk/outline.husk:9:1 info param-renamed-from-doc: load: @param opts was renamed to options, so the parameter is renamed too

@@ -7,7 +7,7 @@
  */
 import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
-import { findTopLevel } from "../engine/locate.ts";
+import { findTopLevel, nodeAt } from "../engine/locate.ts";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
 import { getDoc, hasModifier, bindingIdentifiers } from "../outline/syntax.ts";
 import { ImportEditor, resolveSpecifier, type Binding } from "./imports.ts";
@@ -93,17 +93,6 @@ function itemStart(sf: ts.SourceFile, first: ts.Statement): number {
   return start;
 }
 
-function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
-  let node: ts.Node = sf;
-  for (;;) {
-    let next: ts.Node | undefined;
-    ts.forEachChild(node, (c) => {
-      if (!next && c.getStart(sf) <= pos && pos < c.end) next = c;
-    });
-    if (!next) return node;
-    node = next;
-  }
-}
 
 /** Names bound at the top level of a file (declarations and imports). */
 function topLevelNames(sf: ts.SourceFile): Set<string> {
@@ -337,7 +326,10 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
         if (resolveSpecifier(ws, F, spec) !== S) continue;
         editor(F).removeReexport(decl, p.name.getText(sfF));
         if (F === T) {
-          if (m.exportedVia === "no") m.autoExport = true;
+          if (m.exportedVia === "no" && !m.autoExport) {
+            m.autoExport = true;
+            result.autoExported.push({ file: T, name: m.req.name, reason: `${T} re-exported it` });
+          }
           continue;
         }
         const name = (p.propertyName ?? p.name).getText(sfF);
@@ -362,10 +354,11 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
     }
     if (sourceStillUses) {
       editor(S).addImport(T, m.isDefault ? { kind: "default", local: m.req.name } : { kind: "named", name: m.req.name, typeOnly: m.isType });
-      if (m.exportedVia === "no") m.autoExport = true;
-      if (movedFrom(T).length > 0 || [...m.deps.values()].some((d) => d.kind === "local")) {
-        warn("import-cycle", `${S} and ${T} now import each other (${m.req.name} moved, but ${S} still uses it); check evaluation order`, S);
+      if (m.exportedVia === "no" && !m.autoExport) {
+        m.autoExport = true;
+        result.autoExported.push({ file: T, name: m.req.name, reason: `${S} still uses it` });
       }
+      // Any import cycle this creates is reported by the evaluation-order check (R3).
     }
     if (m.exportedVia === "list") m.autoExport = true;
   }
@@ -428,7 +421,6 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
     if (m.autoExport && m.exportedVia !== "modifier") {
       const inserts = m.statements.map((s) => s.getStart(m.sf) - m.start).sort((a, b) => b - a);
       for (const at of inserts) body = `${body.slice(0, at)}export ${body.slice(at)}`;
-      if (m.exportedVia === "no") result.autoExported.push({ file: m.req.to, name: m.req.name, reason: `${m.req.file} still uses it` });
     }
     appendText.set(m.req.to, [...(appendText.get(m.req.to) ?? []), body]);
     // Cut whole lines, plus one surrounding blank line.

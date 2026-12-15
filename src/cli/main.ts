@@ -11,7 +11,8 @@ const HELP = `husk: refactor JS/TS codebases by editing a compact outline of the
 Usage:
   husk outline [--check] [--force] [--json]   generate or refresh outlines (keeps unapplied edits)
   husk plan [--json]                           show what the edited outlines would change
-  husk apply [--dry-run] [--force] [--json]    apply the edited outlines to the code
+  husk apply [--dry-run] [--force] [--accept-risk] [--json]
+                                               apply the edited outlines to the code
   husk reset [--json]                          discard all outline edits (regenerate from source)
   husk help
 
@@ -64,8 +65,8 @@ export async function main(argv: string[]): Promise<number> {
         return r.exitCode;
       }
       case "apply": {
-        const { values } = parseArgs({ args: rest, options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, json: { type: "boolean" } } });
-        const r = await runApply(loadConfig(process.cwd()), { dryRun: !!values["dry-run"], force: !!values.force });
+        const { values } = parseArgs({ args: rest, options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, "accept-risk": { type: "boolean" }, json: { type: "boolean" } } });
+        const r = await runApply(loadConfig(process.cwd()), { dryRun: !!values["dry-run"], force: !!values.force, acceptRisk: !!values["accept-risk"] });
         if (values.json) {
           process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
           return r.exitCode;

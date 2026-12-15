@@ -1,0 +1,4 @@
+husk plan: 3 ops, 0 errors, 0 warnings
+  rename-param src/a.ts:f(input) → value
+  rename-param src/a.ts:f(input) → value (signature 2)
+  rename-param src/a.ts:g(input) → value

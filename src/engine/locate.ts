@@ -111,3 +111,32 @@ export function findParameter(
   }
   return sigs[signature]?.parameters[index];
 }
+
+/** Deepest node whose span (without leading trivia) contains `pos`. */
+export function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
+  let node: ts.Node = sf;
+  for (;;) {
+    let next: ts.Node | undefined;
+    ts.forEachChild(node, (c) => {
+      if (!next && c.getStart(sf) <= pos && pos < c.end) next = c;
+    });
+    if (!next) return node;
+    node = next;
+  }
+}
+
+/** The function-like whose parameters an implementation location belongs to. */
+export function enclosingFunctionLike(node: ts.Node): ts.SignatureDeclaration | undefined {
+  for (let n: ts.Node | undefined = node; n; n = n.parent) {
+    if (ts.isMethodDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodSignature(n)) return n;
+    if (ts.isPropertyDeclaration(n) || ts.isPropertyAssignment(n)) {
+      const init = n.initializer;
+      if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) return init;
+      return undefined;
+    }
+    if (ts.isClassDeclaration(n) || ts.isSourceFile(n)) return undefined;
+  }
+  return undefined;
+}
+
+export { visibleSignatures };

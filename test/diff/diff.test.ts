@@ -369,3 +369,15 @@ describe("properties", () => {
     );
   });
 });
+
+describe("docs modulo renames (regression)", () => {
+  const src = { "a.ts": "/** Returns the count. See {@link count}. */\nexport function count(): number {\n  return 1;\n}\n" };
+  test("a renamed reference in {@link} is not a doc edit", () => {
+    const s = setup(src);
+    expect(s.plan(chain(sub("function count(", "function total[was count]("), sub("{@link count}", "{@link total}"))).ops).toEqual(["rename a.ts:count → total"]);
+  });
+  test("a prose edit that uses the new name IS a doc edit", () => {
+    const s = setup(src);
+    expect(s.plan(chain(sub("function count(", "function total[was count]("), sub("Returns the count.", "Returns the total."))).ops).toEqual(["rename a.ts:count → total", "doc a.ts:count"]);
+  });
+});

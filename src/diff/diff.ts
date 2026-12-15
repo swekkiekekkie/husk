@@ -340,12 +340,14 @@ class Differ {
     // Export.
     if (bi.exported !== ei.exported) this.ops.push({ op: "setExport", file: path, name: display, from: bi.exported, to: ei.exported });
 
-    // Doc.
-    if (normDoc(bi.doc) !== normDoc(ei.doc, global)) this.ops.push({ op: "doc", file: path, name: display, doc: ei.doc });
-
-    // Parameters (top-level function-likes).
+    // Parameters (top-level function-likes), reconciled with `@param` tags (consistency service).
     const local: RenameMap = new Map();
-    if (!this.compareParams(bi.params, ei.params, { file: path, owner: display }, local, ei.loc, display)) return;
+    const edParams = this.reconcileParamDocs(bi.doc, ei.doc, bi.params, ei.params, ei.loc, display);
+    if (!edParams) return;
+    if (!this.compareParams(bi.params, edParams, { file: path, owner: display }, local, ei.loc, display)) return;
+
+    // Doc, modulo renames (a `@param` tag that follows a parameter rename is not a doc edit).
+    if (normDoc(bi.doc) !== normDoc(ei.doc, mergeRenames(global, local))) this.ops.push({ op: "doc", file: path, name: display, doc: ei.doc });
 
     // Members.
     if (bi.members.length > 0 || ei.members.length > 0 || bi.shell !== undefined) {
@@ -404,6 +406,40 @@ class Differ {
       }),
     );
     return ok;
+  }
+
+  /**
+   * Consistency service (design §5.6): a parameter named both in the signature and in a `@param`
+   * tag. One side renamed → the other follows (a tag-only rename becomes a parameter rename);
+   * both renamed differently → the intent is unclear, error. Returns the edited parameter lists
+   * to use, or undefined after reporting an error. Only single-signature items are reconciled.
+   */
+  private reconcileParamDocs(baseDoc: string | null, edDoc: string | null, base: Param[][], edited: Param[][], loc: Loc | undefined, display: string): Param[][] | undefined {
+    if (base.length !== 1 || edited.length !== 1 || base[0]!.length !== edited[0]!.length) return edited;
+    const bt = paramTags(baseDoc);
+    const et = paramTags(edDoc);
+    if (bt.length !== et.length) return edited;
+    const out = edited[0]!.map((p) => ({ ...p }));
+    for (let k = 0; k < bt.length; k++) {
+      if (bt[k] === et[k]) continue;
+      const i = base[0]!.findIndex((p) => p.name === bt[k]);
+      if (i < 0) continue; // the tag did not name a parameter
+      const was = base[0]![i]!.name;
+      const now = out[i]!.name;
+      if (now === was) {
+        out[i]!.name = et[k]!;
+        this.diagnostics.push({ severity: "info", code: "param-renamed-from-doc", message: `${display}: @param ${was} was renamed to ${et[k]}, so the parameter is renamed too`, ...where(loc) });
+      } else if (now !== et[k]) {
+        this.error(
+          "inconsistent-intent",
+          `${display}: parameter ${was} was renamed to ${now} in the signature but to ${et[k]} in its @param tag`,
+          loc,
+          `use the same name in both places (or change only one of them; husk updates the other)`,
+        );
+        return undefined;
+      }
+    }
+    return [out];
   }
 
   /** Match members of a container (design §5.3). Returns false on errors. */
@@ -489,9 +525,6 @@ class Differ {
           this.ops.push({ op: "renameMember", file: path, owner, member: bm.name, static: bm.static, to: em.name });
         }
       }
-      if (normDoc(bm.doc) !== normDoc(em.doc, mergeRenames(this.global, local))) {
-        this.ops.push({ op: "doc", file: path, name: owner, member: bm.name || bm.kind, static: bm.static, doc: em.doc });
-      }
     }
     // A getter renamed while its setter kept the old name (or vice versa).
     for (const [bm, em] of claimed) {
@@ -506,9 +539,16 @@ class Differ {
     for (const [bm, em] of claimed) {
       const display = `${owner}.${bm.name || bm.kind}`;
       const ctx = { file: path, owner, member: bm.name, static: bm.static };
-      if (!this.compareParams(bm.params, em.params, ctx, local, em.loc, display)) continue;
+      const edParams = this.reconcileParamDocs(bm.doc, em.doc, bm.params, em.params, em.loc, display);
+      if (!edParams) continue;
+      this.compareParams(bm.params, edParams, ctx, local, em.loc, display);
     }
     if (this.diagnostics.length > errorsBefore) return false;
+    for (const [bm, em] of claimed) {
+      if (normDoc(bm.doc) !== normDoc(em.doc, mergeRenames(this.global, local))) {
+        this.ops.push({ op: "doc", file: path, name: owner, member: bm.name || bm.kind, static: bm.static, doc: em.doc });
+      }
+    }
     for (const [bm, em] of claimed) {
       if (firstDifference(bm.text, em.text, path, local)) {
         this.error(
@@ -611,18 +651,28 @@ export function memberKey(m: { name: string; kind: Member["kind"]; static: boole
 }
 
 /**
- * Whitespace-normalized doc text. With `renames`, words in an EDITED doc that are new names map
- * back to the old ones: updating `{@link parse}` to `{@link parseNumber}` alongside the rename
- * is not a doc edit (the rename itself updates the link).
+ * Whitespace-normalized doc text. With `renames`, names in REFERENCE positions of an edited doc
+ * (`{@link x}`, `{@linkcode x}`, `@param x`, `@see x`) map back to the old names: updating them
+ * alongside a rename is not a doc edit, because the rename itself updates them. Prose is never
+ * mapped, so a prose edit that happens to use a new name is still seen as a doc edit.
  */
 function normDoc(d: string | null, renames?: RenameMap): string | null {
   if (d === null) return null;
   const n = normalizeWs(d);
   if (!renames || renames.size === 0) return n;
-  return n.replace(/[\p{L}$_#][\p{L}\p{N}$_]*/gu, (w) => {
+  const back = (w: string) => {
     const olds = renames.get(w);
     return olds && olds.size === 1 ? [...olds][0]! : w;
-  });
+  };
+  return n
+    .replace(/(\{@link(?:code|plain)?\s+)([\p{L}$_#][\p{L}\p{N}$_]*)/gu, (_m, pre: string, w: string) => pre + back(w))
+    .replace(/(@(?:param|see)\s+(?:\{[^}]*\}\s*)?\[?)([\p{L}$_#][\p{L}\p{N}$_]*)/gu, (_m, pre: string, w: string) => pre + back(w));
+}
+
+/** Parameter names of the `@param` tags in a doc comment, in order. */
+function paramTags(doc: string | null): string[] {
+  if (doc === null) return [];
+  return [...doc.matchAll(/@param\s+(?:\{[^}]*\}\s*)?\[?([\p{L}$_][\p{L}\p{N}$_]*)/gu)].map((m) => m[1]!);
 }
 
 function isIdentifier(s: string): boolean {

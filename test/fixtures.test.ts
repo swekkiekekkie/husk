@@ -9,8 +9,13 @@
  *   expected/plan.txt  the expected `husk plan` output
  *   expected/after/    the expected tree after `husk apply`    ─┐ exactly one
  *   expected/errors.txt  the expected apply diagnostics          ─┘
- *   case.json          optional: { "config": {…}, "todo": "reason",
+ *   expected/report.txt  warnings and notes from a successful apply (written when there are any)
+ *   case.json          optional: { "config": {…}, "todo": "reason", "acceptRisk": true,
  *                        "closureExempt": { "<path>": "why re-outlining legitimately differs" } }
+ *
+ * O4 runtime equivalence: when before/run.ts exists, the project is transpiled and run (node) before
+ * and after; stdout, stderr and exit code must be identical (case.json "runtimeMayDiffer" opts out,
+ * for cases that accept a behaviour-changing risk).
  *
  * Oracles on every successful case: O1 golden tree, O2 no new type errors, O3 closure
  * (re-outlining the result gives the edited outline minus markers), O5 idempotence (plan is
@@ -19,6 +24,7 @@
  * HUSK_UPDATE=1 rewrites expected/ files. Review the resulting diff before committing.
  */
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
@@ -86,6 +92,25 @@ async function typeErrors(cfg: HuskConfig): Promise<string[]> {
   return diags.map((d) => `TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`).sort();
 }
 
+/** O4: transpile a tree to CommonJS and run its run.ts; returns what an observer would see. */
+function runTree(tree: Map<string, string>): { status: number | null; stdout: string; stderr: string } {
+  const out = mkdtempSync(join(tmpdir(), "husk-run-"));
+  temps.push(out);
+  writeFileSync(join(out, "package.json"), '{ "type": "commonjs" }\n');
+  for (const [rel, text] of tree) {
+    if (!/\.(ts|tsx|js|jsx|mts|cts)$/.test(rel) || rel.endsWith(".d.ts")) continue;
+    const js = ts.transpileModule(text, {
+      fileName: rel,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.React },
+    }).outputText;
+    const target = join(out, rel.replace(/\.(ts|tsx|jsx|mts|cts)$/, ".js"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, js);
+  }
+  const r = spawnSync(process.execPath, [join(out, "run.js")], { cwd: out, encoding: "utf8", timeout: 10_000 });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr.split(out).join("<dir>") };
+}
+
 /** Merge edited sections into the generated outline; fill in missing hashes. */
 function mergeEdits(generated: string, edit: string): string {
   const gen = parseOutline("gen", generated);
@@ -106,7 +131,7 @@ function mergeEdits(generated: string, edit: string): string {
  * plan's renames (untouched sections still mention old names) and file-rename specifiers.
  * Returns a description of the first mismatch, or null.
  */
-function closureMismatch(intended: Section, regen: Section | undefined, renames: RenameMap, filesRenamed: boolean): string | null {
+function closureMismatch(intended: Section, regen: Section | undefined, renames: RenameMap, filesRenamed: boolean, autoExported: Set<string>): string | null {
   if (!regen) return "section missing after apply";
   const words = (t: string | null) => (t === null ? null : normalizeWs(t).replace(/[A-Za-z_$#][\w$]*/g, (w) => oldNameOf(renames, w)));
   if (!filesRenamed && intended.reexports.join(";") !== regen.reexports.map((r) => words(r)).join(";")) return `reexports: ${intended.reexports} vs ${regen.reexports}`;
@@ -115,13 +140,17 @@ function closureMismatch(intended: Section, regen: Section | undefined, renames:
     const a = intended.items[i]!;
     const b = regen.items[i]!;
     const label = `item ${i} (${a.names.join(",") || a.kind})`;
-    if (a.kind !== b.kind || a.exported !== b.exported) return `${label}: kind/export`;
+    // husk adds `export` where moved code needs it and reports it (info export-added): allowed.
+    const exportOk = a.exported === b.exported || (a.exported === "no" && b.exported === "named" && autoExported.has(`${intended.path}\0${a.names[0]}`));
+    if (a.kind !== b.kind || !exportOk) return `${label}: kind/export`;
     if (a.names.join(",") !== b.names.join(",")) return `${label}: names ${a.names} vs ${b.names}`;
     if (words(a.doc) !== words(b.doc)) return `${label}: doc`;
-    const d = firstDifference(a.text, b.text, intended.path, renames);
+    const d = firstDifference(a.text, b.text, intended.path, renames, { ignoreExport: true }); // export status is compared above
     if (d && !(filesRenamed && d.base.startsWith('"'))) return `${label}: text \`${d.base}\` vs \`${d.edited}\``;
     if (a.members.map((m) => `${m.name}|${words(m.doc)}`).join(";") !== b.members.map((m) => `${m.name}|${words(m.doc)}`).join(";")) return `${label}: members`;
-    if (JSON.stringify(a.params.map((s) => s.map((p) => p.name))) !== JSON.stringify(b.params.map((s) => s.map((p) => p.name)))) return `${label}: params`;
+    if (JSON.stringify(a.params.map((s) => s.map((p) => p.name))) !== JSON.stringify(b.params.map((s) => s.map((p) => oldNameOf(renames, p.name))))) {
+      if (JSON.stringify(a.params) !== JSON.stringify(b.params)) return `${label}: params`;
+    }
   }
   return null;
 }
@@ -150,7 +179,7 @@ describe("fixtures", () => {
 
   test.each(cases)("%s", async (name) => {
     const dir = join(FIXTURES, name);
-    const caseJson = existsSync(join(dir, "case.json")) ? (JSON.parse(readFileSync(join(dir, "case.json"), "utf8")) as { config?: Record<string, unknown>; todo?: string; closureExempt?: Record<string, string> }) : {};
+    const caseJson = existsSync(join(dir, "case.json")) ? (JSON.parse(readFileSync(join(dir, "case.json"), "utf8")) as { config?: Record<string, unknown>; todo?: string; closureExempt?: Record<string, string>; acceptRisk?: boolean; runtimeMayDiffer?: string }) : {};
     if (caseJson.todo) {
       console.warn(`todo: ${name}: ${caseJson.todo}`);
       return;
@@ -173,7 +202,7 @@ describe("fixtures", () => {
 
     const errorsFile = join(dir, "expected/errors.txt");
     const typeErrorsBefore = await typeErrors(cfg);
-    const result = await runApply(cfg, { force: true });
+    const result = await runApply(cfg, { force: true, acceptRisk: !!caseJson.acceptRisk });
     const after = readTree(root, huskArtifact);
 
     if (existsSync(errorsFile) || (UPDATE && result.exitCode !== 0)) {
@@ -186,6 +215,9 @@ describe("fixtures", () => {
     }
     expect(result.diagnostics.filter((d) => d.severity === "error").map(formatDiagnostic)).toEqual([]);
     expect(result.exitCode).toBe(0);
+    const notes = result.diagnostics.filter((d) => d.severity !== "error").map(formatDiagnostic);
+    const reportFile = join(dir, "expected/report.txt");
+    if (notes.length > 0 || existsSync(reportFile)) expectFile(reportFile, notes.length > 0 ? `${notes.join("\n")}\n` : "");
 
     // O1 golden
     const expectedDir = join(dir, "expected/after");
@@ -209,9 +241,21 @@ describe("fixtures", () => {
       if (op.op === "renameParam") addRename(renames, op.to, op.name);
     }
     const filesRenamed = plan.ops.some((o) => o.op === "renameFile");
+    const autoExported = new Set(
+      result.diagnostics.filter((d) => d.code === "export-added").map((d) => `${d.file}\0${/^exported (\S+) in/.exec(d.message)?.[1]}`),
+    );
     for (const s of intended) {
       if (caseJson.closureExempt?.[s.path]) continue;
-      expect(closureMismatch(s, regenerated.get(s.path), renames, filesRenamed), `closure for ${s.path}`).toBeNull();
+      expect(closureMismatch(s, regenerated.get(s.path), renames, filesRenamed, autoExported), `closure for ${s.path}`).toBeNull();
+    }
+
+    // O4 runtime equivalence
+    if (before.has("run.ts")) {
+      const was = runTree(before);
+      const now = runTree(after);
+      expect(was.status, `run.ts must succeed before the refactor:\n${was.stderr}`).toBe(0);
+      if (caseJson.runtimeMayDiffer) expect(now.status).toBe(0);
+      else expect(now).toEqual(was);
     }
 
     // O5 idempotence

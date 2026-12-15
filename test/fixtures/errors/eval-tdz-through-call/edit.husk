@@ -1,0 +1,4 @@
+// @file src/a.ts
+function load() {…}
+export const config = load();
+const defaults = { debug: false, retries: 3 };

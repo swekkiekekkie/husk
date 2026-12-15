@@ -1,0 +1,4 @@
+{
+  "acceptRisk": true,
+  "runtimeMayDiffer": "the accepted risk: nothing imports src/plugins.ts, so the registration no longer runs"
+}

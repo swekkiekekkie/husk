@@ -1,0 +1,1 @@
+Renaming a parameter of an interface method propagates to implementations whose parameter had the old name (a class and an object literal); an implementation that already used another name is left alone and reported.

@@ -1,0 +1,3 @@
+src/mem.ts info param-propagated: renamed parameter key → id in the implementation at src/mem.ts:9 too
+src/mem.ts info param-propagated: renamed parameter key → id in the implementation at src/mem.ts:4 too
+src/mem.ts info param-propagated: not renaming parameter k of the implementation at src/mem.ts:14: it was not called key

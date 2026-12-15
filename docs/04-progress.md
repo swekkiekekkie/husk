@@ -2,6 +2,42 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — M5 (safety and consistency), branch `m5-safety`
+
+**Built**
+- `src/check/evalorder.ts`: the evaluation-order safety model (design §6), syntax-only.
+  - Each top-level item is classified as inert (functions, types, ambient), lazy (declarations whose initializers have no effects) or effectful (calls, `new`, tagged templates, `await`, assignments, decorators, static blocks; statements and namespaces always).
+  - For each item it records what it reads while the module loads. It skips function bodies, but follows calls into same-module functions (transitively) and `new` of same-module classes (constructor and instance fields), and treats IIFEs as running immediately.
+  - `apply` checkpoints all project files after the rename phase (renames can't change evaluation order) and compares the final texts against that.
+  - **Rules:**
+    - **R1 `eval-tdz`**: something read during loading would now be declared later. Always an error. The message names the call path.
+    - **R2 `eval-effect-order`**: effectful items swapped order.
+    - **R3 `import-cycle`**: a new runtime import cycle. Type-only imports don't count.
+    - **R4 `eval-side-effect-moved`**: an effectful item now runs in another module.
+  - Only problems the change *introduces* are reported; existing ones never are.
+  - Config: `evalOrder.effectOrder` (R2) and `evalOrder.crossModule` (R3, R4), each `"warn" | "error" | "off"`. With `strict: true` (the default), any risk warning blocks writing until `husk apply --accept-risk`. The mover's ad-hoc cycle warning is replaced by R3.
+- **Consistency service** (design §5.6):
+  - In the diff, a parameter and its `@param` tag reconcile. If only the signature was renamed, the tag follows (TS rename updates JSDoc). If only the tag was renamed, the parameter rename is inferred (info `param-renamed-from-doc`). If both were renamed differently, it's `inconsistent-intent`.
+  - In apply, parameter renames on interface, type-literal and abstract members propagate to every implementation (classes and object literals) whose parameter had the old name. Others are reported and left alone (info `param-propagated`).
+  - When every overload agrees on a parameter's new name, the hidden implementation's parameter follows.
+- **O4 runtime oracle** in the fixture harness: when `before/run.ts` exists, the project is transpiled to CommonJS and run with Node before and after the refactor. stdout, stderr and exit code must match. Cases that accept a behaviour-changing risk declare `runtimeMayDiffer` with a reason.
+- `expected/report.txt` goldens record warnings and info notes of successful applies; `case.json` `acceptRisk`.
+
+**Findings and fixes**
+- **Latent doc-edit bug (found by reviewing a golden):** docs were compared "modulo renames" by mapping *every* word, prose included. Renaming `count`→`total` while changing the prose "the count" → "the total" would have **silently dropped the prose edit**. Only reference positions (`{@link}`, `@param`, `@see`) are mapped now, with regression tests.
+- Auto-export notes from the mover sometimes gave the wrong reason ("still uses it"). Reasons are now recorded where each decision is made.
+- The closure oracle (O3) now accepts exports husk reports adding, and compares parameters modulo renames, just like text.
+- Two of my own fixtures were wrong (they wrote `export { log }` where the outline shows `export const log`). husk refused them correctly with `stmt-edited`.
+
+**Tests:** 639 passing: 30 eval-order unit tests (classification, R1 cases, R2–R4 on before/after pairs) and 50 fixtures (12 new). Run with O4: `reorder/safe-with-runtime`, `move/runtime-equivalence` (class + helper + constant moved and renamed), and existing rename/move fixtures that now carry a `run.ts`. Risk demonstrations: `reorder/effect-order-accepted` and `move/side-effect-moved` show, by running the code, that the behaviour really does change. That's exactly why the warnings exist.
+
+**Not yet / next (M6)**
+- `--verify` (type-check before and after) as a CLI option.
+- Residual references in strings and non-code files (`vi.mock("./a")`, dynamic `import()`, docs).
+- `pinnedFiles` (framework route files).
+- The imperative CLI ops (`husk mv`, `rename`, `reorder`), `husk show`, `husk init`.
+- Moving statements (`statements: "movable"`) remains future work; the safety model it needs now exists.
+
 ## 2026-12-15 — `.dir.husk` naming, branch `dir-husk-naming`
 
 - Owner's idea: outline files that cover a directory are named `<dir>.dir.husk` (parts: `<dir>.<n>.dir.husk`; root: `_root.dir.husk`). Single-file outlines stay `<file>.husk`, and the single layout stays `outline.husk`. What an outline covers is now clear from its name alone.

@@ -1,0 +1,3 @@
+src/a.ts info export-added: exported helper in src/a.ts: moved foo (now in src/b.ts) uses it
+src/a.ts warning import-cycle: new import cycle: src/a.ts → src/b.ts → src/a.ts; modules in a cycle may see each other's exports before they are initialized
+  fix: move the shared declarations into a module both can import, or accept the risk

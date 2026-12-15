@@ -1,0 +1,1 @@
+src/a.ts info param-propagated: all overloads of f now call parameter 1 value, so the implementation's input is renamed too

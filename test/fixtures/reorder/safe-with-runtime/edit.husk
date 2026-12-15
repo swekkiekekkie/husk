@@ -1,0 +1,6 @@
+// @file src/a.ts
+export const label = "value";
+export const shout = () => describe().toUpperCase();
+export function describe() {…}
+export const base = 10;
+export const doubled = base * 2;

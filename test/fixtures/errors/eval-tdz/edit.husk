@@ -1,0 +1,3 @@
+// @file src/a.ts
+export const total = 100 * (1 + rate);
+export const rate = 0.2;

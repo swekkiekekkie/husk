@@ -1,0 +1,2 @@
+src/plugins.ts warning eval-side-effect-moved: plugin has side effects when its module loads; it moved from src/a.ts to src/plugins.ts, so it now runs when src/plugins.ts is first imported (or not at all if nothing imports it)
+  fix: make sure that is intended, or leave it where it was

@@ -1,0 +1,5 @@
+// @file src/a.ts
+export const keep = 1;
+
+// @file src/plugins.ts
+export const plugin = registered.push("plugin");

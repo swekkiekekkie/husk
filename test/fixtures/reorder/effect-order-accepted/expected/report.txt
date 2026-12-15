@@ -1,0 +1,2 @@
+src/a.ts warning eval-effect-order: src/a.ts: second now runs before first; both have side effects when the module loads, so their order may matter
+  fix: keep first above second in the outline, or accept the risk

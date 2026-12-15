@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { defaultLayout, type LayoutMode, type LayoutOptions } from "../outline/print.ts";
 import { defaultRenderOptions } from "../outline/render.ts";
+import type { Level, SafetyOptions } from "../check/evalorder.ts";
 
 export interface HuskConfig {
   /** Absolute project root (directory of husk.config.json, or cwd). */
@@ -14,6 +15,10 @@ export interface HuskConfig {
   layout: LayoutOptions;
   maxInitChars: number;
   maxStmtChars: number;
+  /** Evaluation-order rule levels (design §6). */
+  evalOrder: SafetyOptions;
+  /** When true, risk warnings block `husk apply` until accepted with --accept-risk. */
+  strict: boolean;
 }
 
 export const CONFIG_FILE = "husk.config.json";
@@ -48,7 +53,7 @@ export function loadConfig(from: string): HuskConfig {
 }
 
 export function resolveConfig(root: string, raw: Record<string, unknown>): HuskConfig {
-  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "$schema"]);
+  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "$schema"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) throw new ConfigError(`${CONFIG_FILE}: unknown option "${k}"`);
 
   const mode = raw.mode ?? "committed";
@@ -68,6 +73,14 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     return v;
   };
   const outlineDir = (raw.outlineDir as string | undefined) ?? (mode === "ephemeral" ? ".husk" : "husk");
+  const evalRaw = (raw.evalOrder ?? {}) as Record<string, unknown>;
+  const level = (k: string): Level => {
+    const v = evalRaw[k] ?? "warn";
+    if (v !== "warn" && v !== "error" && v !== "off") throw new ConfigError(`${CONFIG_FILE}: "evalOrder.${k}" must be "warn", "error" or "off"`);
+    return v;
+  };
+  for (const k of Object.keys(evalRaw)) if (k !== "effectOrder" && k !== "crossModule") throw new ConfigError(`${CONFIG_FILE}: unknown option "evalOrder.${k}"`);
+  if (raw.strict !== undefined && typeof raw.strict !== "boolean") throw new ConfigError(`${CONFIG_FILE}: "strict" must be true or false`);
   return {
     root,
     tsconfig: (raw.tsconfig as string | undefined) ?? "tsconfig.json",
@@ -78,5 +91,7 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     layout: { mode: layoutMode, packed: { ...defaultLayout.packed, ...((raw.packed as object | undefined) ?? {}) } },
     maxInitChars: num("maxInitChars", defaultRenderOptions.maxInitChars),
     maxStmtChars: num("maxStmtChars", defaultRenderOptions.maxStmtChars),
+    evalOrder: { effectOrder: level("effectOrder"), crossModule: level("crossModule") },
+    strict: (raw.strict as boolean | undefined) ?? true,
   };
 }

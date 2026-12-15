@@ -1,0 +1,2 @@
+husk plan: 1 op, 0 errors, 0 warnings
+  rename-param src/store.ts:Store#get(key) → id

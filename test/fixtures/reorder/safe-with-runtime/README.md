@@ -1,0 +1,1 @@
+Reordering that is safe: functions are hoisted, an arrow function reads a later constant only when called, and lazy constants keep their dependencies above them. No warnings, and run.ts output is identical (O4).

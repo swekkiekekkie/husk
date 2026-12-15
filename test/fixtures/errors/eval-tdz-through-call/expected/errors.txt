@@ -1,0 +1,2 @@
+src/a.ts error eval-tdz: config reads defaults (through load()) while src/a.ts loads, but defaults would now be declared after it
+  fix: keep defaults above config in the outline

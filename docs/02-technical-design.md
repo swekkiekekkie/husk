@@ -340,6 +340,8 @@ evalOrder: { effectOrder: "warn", crossModule: "warn", statements: "pin" }
 
 There's also a CLI escape hatch, `--accept-risk eval-order`. A plan that has warnings and no `--accept-risk` *stops before writing* if `strict: true`.
 
+> **As implemented (M5):** the flag is plain `--accept-risk`; `strict` defaults to true. Checks run on texts: a checkpoint after the rename phase is compared with the final result, and only newly introduced problems are reported. See `src/check/evalorder.ts` and `04-progress.md`.
+
 ### 6.3 Top-level statements
 
 - **v1:** `statements: "pin"`. Statements appear as `/* stmt */` lines. Moving or deleting one is an error. Declarations may move past them as long as R1–R4 pass. A statement's `evalDeps` take part in R1, so `app.use(router)` keeps `router` above it.

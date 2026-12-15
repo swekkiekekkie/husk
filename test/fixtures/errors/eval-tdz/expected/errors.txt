@@ -1,0 +1,2 @@
+src/a.ts error eval-tdz: total reads rate while src/a.ts loads, but rate would now be declared after it
+  fix: keep rate above total in the outline

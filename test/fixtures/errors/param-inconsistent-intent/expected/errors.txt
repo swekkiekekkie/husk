@@ -1,0 +1,2 @@
+husk/outline.husk:9:1 error inconsistent-intent: load: parameter id was renamed to recordId in the signature but to key in its @param tag
+  fix: use the same name in both places (or change only one of them; husk updates the other)

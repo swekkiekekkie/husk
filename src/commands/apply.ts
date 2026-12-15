@@ -3,6 +3,7 @@
  */
 import type { Diagnostic } from "../model.ts";
 import { applyPlan } from "../apply/apply.ts";
+import { RISK_CODES } from "../check/evalorder.ts";
 import { guardDirty, writeChanges } from "../apply/commit.ts";
 import { Workspace } from "../engine/workspace.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
@@ -15,6 +16,8 @@ import { runPlan } from "./plan.ts";
 export interface ApplyOptions {
   dryRun?: boolean;
   force?: boolean;
+  /** Accept evaluation-order risk warnings (design §6). */
+  acceptRisk?: boolean;
 }
 
 export interface ApplyResult {
@@ -32,7 +35,7 @@ export interface ApplyResult {
 /** Apply a plan to a fresh in-memory workspace; returns the workspace and report (nothing written). */
 export async function simulate(cfg: HuskConfig, plan: Plan) {
   const ws = new Workspace({ root: cfg.root, tsconfig: cfg.tsconfig, sources: await scanSources(cfg) });
-  const report = applyPlan(ws, plan);
+  const report = applyPlan(ws, plan, cfg.evalOrder);
   return { ws, report };
 }
 
@@ -68,6 +71,18 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
   }
   result.diff = workspaceDiff(ws);
   if (opts.dryRun) return result;
+
+  const risks = result.diagnostics.filter((d) => d.severity === "warning" && RISK_CODES.has(d.code));
+  if (risks.length > 0 && cfg.strict && !opts.acceptRisk) {
+    result.diagnostics.push({
+      severity: "error",
+      code: "risk-not-accepted",
+      message: `${risks.length} evaluation-order risk(s) above could change how the code behaves; nothing was written`,
+      fix: "review them (`husk apply --dry-run` shows the changes), then rerun with `--accept-risk`, or adjust the outline",
+    });
+    result.exitCode = EXIT.planErrors;
+    return result;
+  }
 
   if (!opts.force) {
     const paths = [...ws.changes().keys(), ...ws.renames.map((r) => r.from)];

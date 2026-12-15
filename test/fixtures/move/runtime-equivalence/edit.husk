@@ -1,0 +1,13 @@
+// @file src/shop.ts
+export function receipt(c: ShoppingCart): string {…}
+
+// @file src/cart.ts
+export class ShoppingCart[was Cart] {
+  items: number[] = [];
+  add(price: number): this {…}
+  total(): number {…}
+}
+
+// @file src/money.ts
+export const TAX = 0.21;
+function round(n: number) {…}

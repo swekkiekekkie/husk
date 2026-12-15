@@ -1,0 +1,5 @@
+// @file src/a.ts
+export const log: string[] = [];
+function track(s: string) {…}
+export const second = track("second");
+export const first = track("first");

@@ -1,0 +1,5 @@
+husk plan: 4 ops, 0 errors, 0 warnings
+  rename       src/shop.ts:Cart → ShoppingCart
+  move         src/shop.ts:Cart → src/cart.ts
+  move         src/shop.ts:TAX → src/money.ts
+  move         src/shop.ts:round → src/money.ts

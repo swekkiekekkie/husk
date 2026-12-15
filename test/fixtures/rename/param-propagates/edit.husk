@@ -1,0 +1,4 @@
+// @file src/store.ts
+export interface Store {
+  get(id: string): string | undefined;
+}
