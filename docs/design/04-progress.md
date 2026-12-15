@@ -2,6 +2,28 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-15 — Release preparation for 0.1.0, branch `release-0.1.0`
+
+- Owner decisions: npm name `husk-refactor` (the command is `husk`); repository `swekkiekekkie/husk` (not created yet); LICENSE keeps the git name; **the verbatim input log is not published**. It was removed from the repository and **erased from the entire git history** with `git filter-repo`, verified: no commit or tree contains it, and no unreachable objects remain. A local copy is kept git-ignored.
+- Polish audit:
+  - no dead code with `--noUnusedLocals/--noUnusedParameters`;
+  - no debug leftovers;
+  - no machine paths or personal data in tracked files.
+- Added:
+  - `husk --version`;
+  - help text with the reading/restructuring/documenting framing and a docs link;
+  - an issue link in internal errors;
+  - `schema.json` for `husk.config.json` (`husk init` writes `$schema`; a test keeps schema and loader in sync);
+  - package metadata (repository, homepage, bugs, author, files incl. schema and CHANGELOG, `packageManager`);
+  - README badges.
+- GitHub:
+  - CI on Node 22/24: typecheck, tests, build, an `npm publish --dry-run` check that fails on any warning, and a smoke test of the packed CLI;
+  - a release workflow on `v*` tags: tag/version check, tests, `npm publish --provenance`, GitHub release notes from CHANGELOG;
+  - issue and PR templates;
+  - `RELEASE.md`.
+- **Caught by `npm publish --dry-run`:** npm would have *removed the `husk` bin* (`./dist/cli/bin.js` is rejected at publish time; `npm pack` keeps it, so the earlier tarball test missed it). Fixed with `npm pkg fix`, and CI now guards it.
+- Verified: 720 tests; the packed tarball installed into a fresh project runs `--version`, `init`, `rename`, `apply --verify` and `show`.
+
 ## 2026-12-15 — Reading and documentation focus, hooks (M7, part 3), branch `m7-docs`
 
 - Owner's request: stress that outlines are also a compact way to **read** a codebase (one `.dir.husk` = a whole directory without implementation details), and how outlines help **edit rich documentation**.

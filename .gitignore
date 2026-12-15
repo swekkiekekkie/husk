@@ -4,3 +4,6 @@ coverage/
 .husk/
 spikes/**/sandbox/
 .corpus-cache/
+
+# Private: the verbatim conversation log is kept locally, never committed.
+docs/design/input-log.md

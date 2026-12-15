@@ -26,7 +26,7 @@ export async function runInit(root: string, opts: InitOptions): Promise<string[]
   const out: string[] = [];
   const configPath = join(root, CONFIG_FILE);
   if (existsSync(configPath)) throw new EditError(`${CONFIG_FILE} already exists`);
-  const raw: Record<string, unknown> = { mode: opts.mode ?? "committed" };
+  const raw: Record<string, unknown> = { $schema: "./node_modules/husk-refactor/schema.json", mode: opts.mode ?? "committed" };
   if (opts.layout) raw.layout = opts.layout;
   const cfg = resolveConfig(root, raw); // validates
   await writeFile(configPath, `${JSON.stringify(raw, null, 2)}\n`);

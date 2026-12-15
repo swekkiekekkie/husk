@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { EXIT, runOutline, type OutlineResult } from "../commands/outline.ts";
 import { runApply } from "../commands/apply.ts";
@@ -8,7 +9,16 @@ import { runShow } from "../commands/show.ts";
 import { formatDiagnostic, formatPlan } from "../plan/format.ts";
 import { ConfigError, loadConfig } from "../project/config.ts";
 
-const HELP = `husk: refactor JS/TS codebases by editing a compact outline of the code
+/** The installed version, read from package.json (two levels up from both src/cli and dist/cli). */
+export function version(): string {
+  try {
+    return (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+  } catch {
+    return "unknown";
+  }
+}
+
+const HELP = `husk: read, restructure and document JavaScript/TypeScript code through a compact outline
 
 Usage:
   husk outline [--check] [--force] [--json]   generate or refresh outlines (keeps unapplied edits)
@@ -24,9 +34,10 @@ Outline edits from the command line (each prints the resulting plan; nothing is 
 
   husk show <file>#<name>[.<member>]           print the source of one declaration
   husk init [--mode committed|ephemeral] [--layout per-file|per-dir|packed|single] [--hook]
-  husk help
+  husk help | --version
 
-Exit codes: 0 ok, 1 errors, 2 outlines stale, 3 verification failed, 4 usage error`;
+Exit codes: 0 ok, 1 errors, 2 outlines stale, 3 verification failed, 4 usage error
+Documentation: https://github.com/swekkiekekkie/husk#readme`;
 
 function reportOutline(r: OutlineResult, json: boolean, check: boolean): void {
   if (json) {
@@ -50,6 +61,10 @@ function reportOutline(r: OutlineResult, json: boolean, check: boolean): void {
 
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
+  if (command === "--version" || command === "-v" || command === "version") {
+    process.stdout.write(`${version()}\n`);
+    return EXIT.ok;
+  }
   if (!command || command === "help" || command === "--help" || command === "-h") {
     process.stdout.write(`${HELP}\n`);
     return command ? EXIT.ok : EXIT.usage;

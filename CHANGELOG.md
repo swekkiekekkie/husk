@@ -2,7 +2,7 @@
 
 All notable changes to husk are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and husk uses [semantic versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-15
 
 First release.
 
@@ -32,3 +32,5 @@ First release.
 - **Consistency:** `@param` tags and parameter names stay in sync; parameter renames propagate to interface implementations and overload implementations.
 - **Commands:** `husk rename`, `husk mv` and `husk reorder` as outline edits; `husk show`; `husk init` with an optional pre-commit hook; `husk reset`.
 - **Configuration:** `husk.config.json` with `pinnedFiles`, safety levels and hooks (`postApply`, `postOutline`), e.g. to regenerate API documentation.
+
+[0.1.0]: https://github.com/swekkiekekkie/husk/releases/tag/v0.1.0

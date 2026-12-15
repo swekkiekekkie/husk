@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/husk-refactor/schema.json",
+  "title": "husk configuration",
+  "description": "Configuration for husk (husk.config.json). See https://github.com/swekkiekekkie/husk/blob/master/docs/configuration.md",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "committed",
+        "ephemeral"
+      ],
+      "default": "committed",
+      "description": "committed: outlines in husk/, tracked by git and kept fresh by `husk outline --check`. ephemeral: outlines in .husk/, git-ignored, regenerated on demand."
+    },
+    "outlineDir": {
+      "type": "string",
+      "description": "Where outlines are written. Default: \"husk\" (committed) or \".husk\" (ephemeral)."
+    },
+    "layout": {
+      "enum": [
+        "packed",
+        "per-dir",
+        "per-file",
+        "single"
+      ],
+      "default": "packed",
+      "description": "How sections are grouped into outline files."
+    },
+    "packed": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limits for the packed layout, in outline lines.",
+      "properties": {
+        "maxSectionsPerFile": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30
+        },
+        "maxLinesPerFile": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 400
+        },
+        "soloAboveLines": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 150
+        }
+      }
+    },
+    "tsconfig": {
+      "type": "string",
+      "default": "tsconfig.json",
+      "description": "tsconfig used for module resolution, path aliases and JSX."
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Globs of source files (default: all .ts .tsx .mts .cts .js .jsx .mjs .cjs files)."
+    },
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Extra globs to skip. node_modules, dist, build, coverage, .git, *.d.ts and the outline directory are always skipped."
+    },
+    "maxInitChars": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 60,
+      "description": "Initializers longer than this (or multi-line) are shown by shape."
+    },
+    "maxStmtChars": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 80,
+      "description": "Top-level statements longer than this are summarized."
+    },
+    "pinnedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Globs of files whose path carries meaning (e.g. framework routes): never renamed; their default export never moves out."
+    },
+    "evalOrder": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "effectOrder": {
+          "enum": [
+            "warn",
+            "error",
+            "off"
+          ],
+          "default": "warn",
+          "description": "Declarations with load-time side effects changing order within a module."
+        },
+        "crossModule": {
+          "enum": [
+            "warn",
+            "error",
+            "off"
+          ],
+          "default": "warn",
+          "description": "New import cycles, and side effects moved to another module."
+        }
+      }
+    },
+    "strict": {
+      "type": "boolean",
+      "default": true,
+      "description": "When true, evaluation-order risk warnings stop `husk apply` until --accept-risk is given."
+    },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Shell commands run after husk changes files. {files} is replaced by the changed files.",
+      "properties": {
+        "postApply": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Runs after `husk apply` wrote its changes, e.g. to regenerate API docs."
+        },
+        "postOutline": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Runs after outline files were written or removed."
+        }
+      }
+    }
+  }
+}

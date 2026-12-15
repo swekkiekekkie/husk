@@ -2,8 +2,11 @@
 
 husk reads `husk.config.json` from the project root: the nearest directory, upward from where you run husk, that contains one. All options are optional. Unknown options are rejected, so typos don't go unnoticed.
 
+`husk init` adds a `$schema` reference, so editors such as VS Code offer completion and validation for every option:
+
 ```jsonc
 {
+  "$schema": "./node_modules/husk-refactor/schema.json",
   "mode": "committed",          // or "ephemeral"
   "outlineDir": "husk",         // default: "husk" (committed) or ".husk" (ephemeral)
   "layout": "packed",           // "per-file" | "per-dir" | "packed" | "single"

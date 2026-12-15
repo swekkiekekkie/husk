@@ -77,6 +77,10 @@ This clones a few open-source repos, pinned by commit in `test/corpus/corpus.jso
 
 Refusing is fine. Each failure prints a command that reproduces it. Please turn every real finding into a fixture.
 
+## Releases
+
+See [RELEASE.md](RELEASE.md). Pushing a `vX.Y.Z` tag publishes to npm and creates the GitHub release.
+
 ## Pull requests
 
 - Keep changes focused, and add a fixture or unit test for every behaviour change.

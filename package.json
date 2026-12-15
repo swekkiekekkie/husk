@@ -17,13 +17,24 @@
     "agents",
     "cli"
   ],
+  "homepage": "https://github.com/swekkiekekkie/husk#readme",
+  "bugs": {
+    "url": "https://github.com/swekkiekekkie/husk/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swekkiekekkie/husk.git"
+  },
   "license": "MIT",
+  "author": "Siem Kleuskens",
   "type": "module",
   "bin": {
-    "husk": "./dist/cli/bin.js"
+    "husk": "dist/cli/bin.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "schema.json",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22"
@@ -44,5 +55,6 @@
     "@types/node": "^24.19.5",
     "fast-check": "4.11.0",
     "vitest": "5.1.2"
-  }
+  },
+  "packageManager": "pnpm@11.28.9"
 }

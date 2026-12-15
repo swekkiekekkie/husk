@@ -212,7 +212,7 @@ describe("init", () => {
     spawnSync("git", ["init", "-q"], { cwd: root });
     const out = await runInit(root, { hook: true });
     expect(out).toEqual(["wrote husk.config.json", "installed .git/hooks/pre-commit (husk outline --check)", "outlines: 1 written to husk/"]);
-    expect(JSON.parse(readFileSync(join(root, "husk.config.json"), "utf8"))).toEqual({ mode: "committed" });
+    expect(JSON.parse(readFileSync(join(root, "husk.config.json"), "utf8"))).toEqual({ $schema: "./node_modules/husk-refactor/schema.json", mode: "committed" });
     const hook = join(root, ".git/hooks/pre-commit");
     expect(statSync(hook).mode & 0o111).not.toBe(0);
     const r = spawnSync("sh", [hook], { cwd: root, encoding: "utf8", env: { PATH: "/usr/bin:/bin" } });
@@ -287,5 +287,24 @@ describe("hooks", () => {
   test("configuration is validated", () => {
     expect(() => resolveConfig("/x", { hooks: { preApply: "x" } })).toThrow('unknown hook "hooks.preApply"');
     expect(() => resolveConfig("/x", { hooks: { postApply: 3 } })).toThrow('"hooks.postApply" must be a command string or an array of command strings');
+  });
+});
+
+describe("release surface", () => {
+  const root = join(import.meta.dirname, "../..");
+  test("schema.json and the config loader agree on every option", () => {
+    const schema = JSON.parse(readFileSync(join(root, "schema.json"), "utf8")) as { properties: Record<string, { properties?: Record<string, unknown> }> };
+    for (const key of Object.keys(schema.properties)) expect(() => resolveConfig("/x", key === "$schema" ? { $schema: "x" } : {}), key).not.toThrow();
+    // every top-level option the loader knows is in the schema, and vice versa
+    const loaderKeys = readFileSync(join(root, "src/project/config.ts"), "utf8").match(/const known = new Set\(\[([^\]]+)\]/)![1]!.match(/"([^"]+)"/g)!.map((k) => k.slice(1, -1));
+    expect(Object.keys(schema.properties).sort()).toEqual(loaderKeys.sort());
+    expect(Object.keys(schema.properties.hooks!.properties!).sort()).toEqual(["postApply", "postOutline"]);
+    expect(Object.keys(schema.properties.evalOrder!.properties!).sort()).toEqual(["crossModule", "effectOrder"]);
+  });
+
+  test("--version prints the package version", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
+    const r = spawnSync(process.execPath, [join(root, "src/cli/bin.ts"), "--version"], { encoding: "utf8" });
+    expect(r.stdout).toBe(`${pkg.version}\n`);
   });
 });

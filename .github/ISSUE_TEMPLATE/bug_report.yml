@@ -1,0 +1,30 @@
+name: Bug report
+description: husk did something wrong, or refused something it should handle
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The most useful report is a minimal source file or two, the outline edit, and what husk printed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what husk printed (`husk plan` / `husk apply --dry-run`), and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The source files involved and the outline edit (the `.husk` section before and after).
+      render: ts
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Output of `npx husk --version` and `node --version`, and your OS.
+    validations:
+      required: true

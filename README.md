@@ -1,5 +1,10 @@
 # husk
 
+[![npm](https://img.shields.io/npm/v/husk-refactor)](https://www.npmjs.com/package/husk-refactor)
+[![CI](https://github.com/swekkiekekkie/husk/actions/workflows/ci.yml/badge.svg)](https://github.com/swekkiekekkie/husk/actions/workflows/ci.yml)
+[![node](https://img.shields.io/node/v/husk-refactor)](https://nodejs.org)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Read, restructure and document JavaScript and TypeScript codebases through a compact outline.**
 
 husk turns your code into an *outline*: every top-level declaration with its signature and its doc comments, and none of the implementation. That one artifact serves three purposes:

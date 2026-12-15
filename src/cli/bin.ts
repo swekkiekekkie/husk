@@ -6,7 +6,7 @@ import { main } from "./main.ts";
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (e: unknown) => {
-    process.stderr.write(`husk: internal error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\nPlease report this at the project's issue tracker.\n`);
+    process.stderr.write(`husk: internal error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\nPlease report this at https://github.com/swekkiekekkie/husk/issues\n`);
     process.exit(70);
   },
 );

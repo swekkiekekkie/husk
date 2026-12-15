@@ -11,6 +11,7 @@ husk rename    rename a declaration or member (an outline edit)
 husk mv        move declarations to another file (an outline edit)
 husk reorder   move a declaration before or after another (an outline edit)
 husk show      print the source of one declaration
+husk --version print the installed version
 ```
 
 husk looks for `husk.config.json` in the current directory and its parents. That directory is the project root, and all paths are relative to it. Without a config file, the current directory is the root and the defaults apply.

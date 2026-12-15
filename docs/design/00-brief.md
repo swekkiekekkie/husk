@@ -1,6 +1,6 @@
 # 00 — Project brief
 
-> This captures what the project owner asked for in their own terms. Nothing here is a design decision of mine; my analysis and proposals are in `01-ideation.md` onward. The verbatim source is `input-log.md`, message 1.
+> This captures what the project owner asked for in their own terms. Nothing here is a design decision of mine; my analysis and proposals are in `01-ideation.md` onward.
 
 ## One-line summary
 
@@ -114,4 +114,3 @@ newlyNamedFunction[was someFunction](newlyNamedParam[was someParam]: int)
 4. Testing plan
 5. Implementation
 
-The owner's messages are logged verbatim in `docs/input-log.md`.
