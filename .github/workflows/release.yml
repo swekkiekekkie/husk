@@ -27,12 +27,22 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Both steps below are skipped when already done by hand (e.g. a release published manually).
       - name: Publish to npm
-        run: npm publish --provenance --access public --ignore-scripts
+        run: |
+          if npm view "husk-refactor@${GITHUB_REF_NAME#v}" version > /dev/null 2>&1; then
+            echo "husk-refactor@${GITHUB_REF_NAME#v} is already on npm; skipping publish"
+          else
+            npm publish --provenance --access public --ignore-scripts
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create the GitHub release from CHANGELOG.md
         run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME already exists; skipping"
+            exit 0
+          fi
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" --title "husk $version" --notes-file notes.md
