@@ -1,12 +1,16 @@
 /**
- * `husk outline [--check] [--force]` (design §4, §8).
+ * `husk outline [--check] [--force]` and `husk reset` (design §4, §8).
+ *
+ * Without --force, sections with unapplied edits are kept verbatim and everything else is
+ * refreshed. That is what makes "stale section → run `husk outline` → redo the edit there"
+ * workable while other sections hold pending edits.
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Diagnostic, Section } from "../model.ts";
 import { sectionsEquivalent } from "../model-compare.ts";
 import { parseOutline } from "../outline/parse.ts";
-import { layoutSections, printOutlineFile } from "../outline/print.ts";
+import { joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
 import { buildBase, type BaseSection } from "../project/base.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { scanOutlines, scanSources } from "../project/scan.ts";
@@ -25,15 +29,15 @@ export interface OutlineResult {
   unchanged: string[];
   /** For --check: outline files that are out of date, missing or superfluous. */
   stale: string[];
-  /** Sections with unapplied edits that blocked regeneration. */
-  pending: string[];
+  /** Sections with unapplied edits that were kept as they are ("<outline file>: <source path>"). */
+  kept: string[];
   diagnostics: Diagnostic[];
 }
 
-/** Desired outline files (relative to the outline dir) → content, for the current sources. */
-export function desiredOutlines(cfg: HuskConfig, base: BaseSection[]): Map<string, string> {
+/** Lay out entries into outline files (relative to the outline dir) → file content. */
+export function outlineFiles(cfg: HuskConfig, entries: LayoutEntry[]): Map<string, string> {
   const files = new Map<string, string>();
-  for (const [file, sections] of layoutSections(base, cfg.layout)) files.set(file, printOutlineFile(sections));
+  for (const [file, sections] of layoutSections(entries, cfg.layout)) files.set(file, joinOutlineFile(sections.map((s) => s.text)));
   return files;
 }
 
@@ -43,25 +47,36 @@ export async function readOutlines(cfg: HuskConfig): Promise<Map<string, string>
   return out;
 }
 
+interface PendingSection {
+  outlineFile: string;
+  section: Section;
+  raw: string;
+}
+
 /** Sections in the existing outlines that differ from what the current sources would produce. */
-export function findPendingEdits(cfg: HuskConfig, existing: Map<string, string>, base: BaseSection[]): { pending: string[]; diagnostics: Diagnostic[] } {
+export function findPendingEdits(
+  cfg: HuskConfig,
+  existing: Map<string, string>,
+  base: BaseSection[],
+): { pending: PendingSection[]; broken: string[]; diagnostics: Diagnostic[] } {
   const byPath = new Map(base.map((s) => [s.path, s]));
-  const pending = new Set<string>();
+  const pending: PendingSection[] = [];
+  const broken: string[] = [];
   const diagnostics: Diagnostic[] = [];
   for (const [file, text] of existing) {
     const outlineFile = `${cfg.outlineDir}/${file}`;
     const parsed = parseOutline(outlineFile, text);
-    if (parsed.diagnostics.some((d) => d.severity === "error")) {
-      // husk never writes unparseable outlines, so this file was edited.
-      pending.add(outlineFile);
+    const errors = parsed.diagnostics.filter((d) => d.severity === "error");
+    if (errors.length > 0) {
+      broken.push(outlineFile);
+      diagnostics.push(...errors);
       continue;
     }
-    for (const s of parsed.sections) {
-      const b = byPath.get(s.path);
-      if (isPending(s, b)) pending.add(`${outlineFile}: ${s.path}`);
-    }
+    parsed.sections.forEach((s, i) => {
+      if (isPending(s, byPath.get(s.wasPath ?? s.path))) pending.push({ outlineFile, section: s, raw: parsed.raw[i]! });
+    });
   }
-  return { pending: [...pending].sort(), diagnostics };
+  return { pending, broken, diagnostics };
 }
 
 function isPending(s: Section, b: BaseSection | undefined): boolean {
@@ -72,7 +87,7 @@ function isPending(s: Section, b: BaseSection | undefined): boolean {
 }
 
 export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Promise<OutlineResult> {
-  const result: OutlineResult = { exitCode: EXIT.ok, written: [], removed: [], unchanged: [], stale: [], pending: [], diagnostics: [] };
+  const result: OutlineResult = { exitCode: EXIT.ok, written: [], removed: [], unchanged: [], stale: [], kept: [], diagnostics: [] };
   const files = await scanSources(cfg);
   const base = await buildBase(cfg.root, files, cfg);
   result.diagnostics.push(...base.diagnostics);
@@ -80,11 +95,10 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
     result.exitCode = EXIT.planErrors;
     return result;
   }
-
-  const desired = desiredOutlines(cfg, base.sections);
   const existing = await readOutlines(cfg);
 
   if (opts.check) {
+    const desired = outlineFiles(cfg, base.sections.map((s) => ({ path: s.path, text: s.printed })));
     for (const [f, content] of desired) if (existing.get(f) !== content) result.stale.push(f);
     for (const f of existing.keys()) if (!desired.has(f)) result.stale.push(f);
     result.stale.sort();
@@ -92,20 +106,30 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
     return result;
   }
 
+  let pending: PendingSection[] = [];
   if (!opts.force) {
-    const { pending } = findPendingEdits(cfg, existing, base.sections);
-    if (pending.length > 0) {
-      result.pending = pending;
-      result.diagnostics.push({
+    const found = findPendingEdits(cfg, existing, base.sections);
+    if (found.broken.length > 0) {
+      result.diagnostics.push(...found.diagnostics, {
         severity: "error",
-        code: "pending-edits",
-        message: `${pending.length} outline section(s) have edits that were not applied yet; regenerating would discard them`,
-        fix: "run `husk apply` first, `husk reset` to discard them, or `husk outline --force` to overwrite",
+        code: "outline-unreadable",
+        message: `${found.broken.join(", ")} cannot be read, so husk cannot tell which edits to keep`,
+        fix: "fix the errors above (`husk plan` lists them too), or run `husk outline --force` to discard all outline edits",
       });
       result.exitCode = EXIT.planErrors;
       return result;
     }
+    pending = found.pending;
   }
+
+  // Pending sections stand in for the base sections they edit.
+  const replaced = new Set(pending.map((p) => p.section.wasPath ?? p.section.path));
+  const entries: LayoutEntry[] = [
+    ...base.sections.filter((s) => !replaced.has(s.path)).map((s) => ({ path: s.path, text: s.printed })),
+    ...pending.map((p) => ({ path: p.section.path, text: p.raw })),
+  ];
+  result.kept = pending.map((p) => `${p.outlineFile}: ${p.section.path}`);
+  const desired = outlineFiles(cfg, entries);
 
   const outRoot = join(cfg.root, cfg.outlineDir);
   for (const [f, content] of desired) {

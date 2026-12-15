@@ -11,6 +11,7 @@ import { parseOutline } from "../../src/outline/parse.ts";
 import { renderSource } from "../../src/outline/render.ts";
 import { baseSection } from "../../src/project/base.ts";
 import { defaultRenderOptions } from "../../src/outline/render.ts";
+import { diff } from "../../src/diff/diff.ts";
 
 const root = join(import.meta.dirname, "../..");
 
@@ -63,5 +64,7 @@ describe("round-trip over real code", () => {
       expect(it.origin).toBeDefined();
       expect(it.origin!.end).toBeGreaterThan(it.origin!.start);
     }
+    // P3 (on real data): an unedited outline yields an empty plan
+    expect(diff([base.section], parseOutline("o.husk", base.section.printed).sections)).toEqual({ ops: [], diagnostics: [] });
   });
 });

@@ -6,26 +6,28 @@
  * and base models are guaranteed to be extracted by the same code.
  */
 import ts from "typescript";
-import type { Diagnostic, ExportKind, Item, ItemKind, Member, MemberKind, Param, Section } from "../model.ts";
+import type { Diagnostic, ExportKind, Item, ItemKind, Loc, Member, MemberKind, Param, Section } from "../model.ts";
 import { lineCol, sliceWithReplacements, type Replacement } from "../util/text.ts";
 import { prepass, type Marker } from "./prepass.ts";
 import { bindingIdentifiers, exportKindOf, functionGroupEnd, getDoc, hasModifier, parseErrors, parseSource, unwrapExpr } from "./syntax.ts";
 
 export interface ParseResult {
   sections: Section[];
+  /** Raw text of each section (header through body, trailing blank lines trimmed), parallel to `sections`. */
+  raw: string[];
   diagnostics: Diagnostic[];
 }
 
 const HEADER_RE = /^\/\/ @file\s+(\S+)(?:\s+\[was\s+(\S+)\])?(?:\s+#([0-9a-f]+))?\s*$/;
 const REEXPORTS_PREFIX = "// @reexports ";
 
-/** Parse one `.husk` file. `fileName` is only used for diagnostics. */
+/** Parse one `.husk` file. `fileName` is used for diagnostics and locations. */
 export function parseOutline(fileName: string, text: string): ParseResult {
   const sections: Section[] = [];
+  const raw: string[] = [];
   const diagnostics: Diagnostic[] = [];
   const lines = text.split("\n");
 
-  // Offsets of each line start.
   const lineStarts: number[] = [];
   let off = 0;
   for (const l of lines) {
@@ -58,15 +60,14 @@ export function parseOutline(fileName: string, text: string): ParseResult {
 
   headerIdx.forEach((h, k) => {
     const headerLine = lines[h]!;
+    const loc: Loc = { file: fileName, line: h + 1, col: 1 };
     const m = HEADER_RE.exec(headerLine.trimEnd());
     if (!m) {
       diagnostics.push({
         severity: "error",
         code: "bad-section-header",
         message: `malformed section header: ${headerLine.trim()}`,
-        file: fileName,
-        line: h + 1,
-        col: 1,
+        ...loc,
         fix: "write it as `// @file <path> #<hash>`, `// @file <path> [was <oldPath>] #<hash>`, or `// @file <path>` for a new file",
       });
       return;
@@ -83,19 +84,19 @@ export function parseOutline(fileName: string, text: string): ParseResult {
     const body = text.slice(bodyStart, bodyEnd);
     const path = m[1]!;
 
-    const at = (offset: number) => {
+    const at = (offset: number): Loc => {
       const lc = lineCol(body, offset);
       return { file: fileName, line: bodyLine + lc.line, col: lc.col };
     };
 
     const { items, diagnostics: d } = parseSectionBody(path, body, at);
     diagnostics.push(...d);
-    const section: Section = { path, hash: m[3] ?? null, reexports, items };
+    const section: Section = { path, hash: m[3] ?? null, reexports, items, loc };
     if (m[2]) section.wasPath = m[2];
     sections.push(section);
+    raw.push(text.slice(lineStarts[h]!, bodyEnd).replace(/\s+$/, ""));
   });
 
-  // Duplicate sections for one path are ambiguous.
   const seen = new Map<string, number>();
   for (const s of sections) seen.set(s.path, (seen.get(s.path) ?? 0) + 1);
   for (const [p, n] of seen) {
@@ -109,10 +110,10 @@ export function parseOutline(fileName: string, text: string): ParseResult {
       });
     }
   }
-  return { sections, diagnostics };
+  return { sections, raw, diagnostics };
 }
 
-type Locate = (offset: number) => { file: string; line: number; col: number };
+type Locate = (offset: number) => Loc;
 
 export function parseSectionBody(path: string, body: string, at: Locate): { items: Item[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
@@ -131,9 +132,9 @@ export function parseSectionBody(path: string, body: string, at: Locate): { item
       fix: "outline sections must be valid TypeScript apart from `[was …]` markers and `…` placeholders",
     });
   }
-  const ex = new Extractor(sf, body, pre.markers);
+  const ex = new Extractor(sf, body, pre.markers, at);
   const items = ex.items();
-  diagnostics.push(...ex.diagnostics.map((d) => ({ ...d, ...at(d.offset) })).map(({ offset: _o, ...d }) => d));
+  diagnostics.push(...ex.diagnostics);
   for (const mk of pre.markers) {
     if (!ex.usedMarkers.has(mk)) {
       diagnostics.push({
@@ -148,24 +149,37 @@ export function parseSectionBody(path: string, body: string, at: Locate): { item
   return { items, diagnostics };
 }
 
+interface Span {
+  start: number;
+  end: number;
+}
+
 class Extractor {
-  readonly diagnostics: Array<Diagnostic & { offset: number }> = [];
+  readonly diagnostics: Diagnostic[] = [];
   readonly usedMarkers = new Set<Marker>();
   private readonly sf: ts.SourceFile;
   private readonly original: string;
+  private readonly at: Locate;
   private readonly markerByEnd = new Map<number, Marker>();
   private readonly markerRepls: Replacement[];
 
-  constructor(sf: ts.SourceFile, original: string, markers: Marker[]) {
+  constructor(sf: ts.SourceFile, original: string, markers: Marker[], at: Locate) {
     this.sf = sf;
     this.original = original;
+    this.at = at;
     for (const m of markers) this.markerByEnd.set(m.identEnd, m);
     this.markerRepls = markers.map((m) => ({ start: m.start, end: m.end, text: "" }));
   }
 
   /** Original outline text of a range, with markers removed (placeholders kept). */
-  private slice(start: number, end: number): string {
-    return sliceWithReplacements(this.original, start, end, this.markerRepls);
+  private slice(start: number, end: number, cut: Span[] = []): string {
+    const inCut = (r: Replacement) => cut.some((c) => r.start >= c.start && r.end <= c.end);
+    const repls = [...this.markerRepls.filter((r) => !inCut(r)), ...cut.map((c) => ({ ...c, text: "" }))];
+    return sliceWithReplacements(this.original, start, end, repls);
+  }
+
+  private error(code: string, message: string, node: ts.Node, fix: string): void {
+    this.diagnostics.push({ severity: "error", code, message, ...this.at(node.getStart(this.sf)), fix });
   }
 
   private wasAt(nameNode: ts.Node | undefined): string | undefined {
@@ -180,6 +194,12 @@ class Extractor {
     return getDoc(this.sf, node)?.text ?? null;
   }
 
+  /** Full span of a node including its doc comment. */
+  private fullSpan(node: ts.Node): Span {
+    const d = getDoc(this.sf, node);
+    return { start: d ? d.start : node.getStart(this.sf), end: node.end };
+  }
+
   items(): Item[] {
     const out: Item[] = [];
     const st = this.sf.statements;
@@ -190,20 +210,14 @@ class Extractor {
           severity: "warning",
           code: "import-ignored",
           message: "imports are managed by husk; this line is ignored",
-          offset: s.getStart(this.sf),
+          ...this.at(s.getStart(this.sf)),
           fix: "remove the import line from the outline",
         });
         i++;
         continue;
       }
       if (ts.isExportDeclaration(s) && s.moduleSpecifier) {
-        this.diagnostics.push({
-          severity: "error",
-          code: "reexport-in-body",
-          message: "re-exports are managed by husk and cannot be edited in the outline",
-          offset: s.getStart(this.sf),
-          fix: "remove this line; re-exports are listed read-only in the `// @reexports` header line",
-        });
+        this.error("reexport-in-body", "re-exports are managed by husk and cannot be edited in the outline", s, "remove this line; re-exports are listed read-only in the `// @reexports` header line");
         i++;
         continue;
       }
@@ -228,6 +242,7 @@ class Extractor {
       text: this.slice(node.getStart(this.sf), end),
       params: [],
       members: [],
+      loc: this.at(node.getStart(this.sf)),
     };
   }
 
@@ -244,19 +259,18 @@ class Extractor {
     item.params = group.map((f) => this.params(f.parameters));
     this.setWas(item, name, first.name);
     for (const f of group.slice(1)) {
-      // A marker on a later overload's name is allowed if it agrees.
       const w = this.wasAt(f.name);
       if (w !== undefined && item.was?.[name] !== w) {
-        this.diagnostics.push({
-          severity: "error",
-          code: "was-mismatch",
-          message: `overloads of ${name} disagree about the old name`,
-          offset: f.name!.getStart(this.sf),
-          fix: "put a single `[was oldName]` marker on the first overload only",
-        });
+        this.error("was-mismatch", `overloads of ${name} disagree about the old name`, f.name!, "put a single `[was oldName]` marker on the first overload only");
       }
     }
     return item;
+  }
+
+  /** Attach members and the member-free shell text to a container item. */
+  private container(item: Item, node: ts.Node, members: Array<{ member: Member; span: Span }>): void {
+    item.members = members.map((m) => m.member);
+    item.shell = this.slice(node.getStart(this.sf), node.end, members.map((m) => m.span));
   }
 
   private single(s: ts.Statement): Item {
@@ -264,32 +278,41 @@ class Extractor {
       const name = s.name?.text ?? "default";
       const item = this.base("class", s, [name], exportKindOf(s));
       this.setWas(item, name, s.name);
-      item.members = this.classMembers(s.members);
+      this.container(item, s, this.classMembers(s.members));
       return item;
     }
     if (ts.isInterfaceDeclaration(s)) {
       const item = this.base("interface", s, [s.name.text], exportKindOf(s));
       this.setWas(item, s.name.text, s.name);
-      item.members = this.typeMembers(s.members);
+      this.container(item, s, this.typeMembers(s.members));
       return item;
     }
     if (ts.isTypeAliasDeclaration(s)) {
       const item = this.base("type", s, [s.name.text], exportKindOf(s));
       this.setWas(item, s.name.text, s.name);
-      if (ts.isTypeLiteralNode(s.type)) item.members = this.typeMembers(s.type.members);
+      if (ts.isTypeLiteralNode(s.type)) this.container(item, s, this.typeMembers(s.type.members));
       return item;
     }
     if (ts.isEnumDeclaration(s)) {
       const item = this.base("enum", s, [s.name.text], exportKindOf(s));
       this.setWas(item, s.name.text, s.name);
-      item.members = s.members.map((m) => ({
-        kind: "enum-member" as const,
-        name: m.name.getText(this.sf),
-        static: false,
-        doc: this.doc(m),
-        params: [],
-        ...this.memberWas(m.name),
-      }));
+      this.container(
+        item,
+        s,
+        s.members.map((m) => ({
+          member: {
+            kind: "enum-member" as const,
+            name: m.name.getText(this.sf),
+            static: false,
+            doc: this.doc(m),
+            params: [],
+            text: this.slice(m.getStart(this.sf), m.end),
+            loc: this.at(m.getStart(this.sf)),
+            ...this.memberWas(m.name),
+          },
+          span: this.fullSpan(m),
+        })),
+      );
       return item;
     }
     if (ts.isVariableStatement(s)) {
@@ -338,18 +361,22 @@ class Extractor {
   }
 
   /** Group consecutive same-key signatures (overloads) into one member. */
-  private pushMember(out: Member[], m: Member, groupable: boolean): void {
+  private pushMember(out: Array<{ member: Member; span: Span; textStart: number }>, node: ts.Node, m: Omit<Member, "text" | "loc">, groupable: boolean): void {
     const prev = out[out.length - 1];
-    if (groupable && prev && prev.kind === m.kind && prev.name === m.name && prev.static === m.static) {
-      prev.params.push(...m.params);
-      if (m.was !== undefined && prev.was === undefined) prev.was = m.was;
+    const span = this.fullSpan(node);
+    if (groupable && prev && prev.member.kind === m.kind && prev.member.name === m.name && prev.member.static === m.static) {
+      prev.member.params.push(...m.params);
+      if (m.was !== undefined && prev.member.was === undefined) prev.member.was = m.was;
+      prev.span.end = span.end;
+      prev.member.text = this.slice(prev.textStart, node.end);
       return;
     }
-    out.push(m);
+    const start = node.getStart(this.sf);
+    out.push({ member: { ...m, text: this.slice(start, node.end), loc: this.at(start) }, span, textStart: start });
   }
 
-  private classMembers(members: ts.NodeArray<ts.ClassElement>): Member[] {
-    const out: Member[] = [];
+  private classMembers(members: ts.NodeArray<ts.ClassElement>): Array<{ member: Member; span: Span }> {
+    const out: Array<{ member: Member; span: Span; textStart: number }> = [];
     for (const m of members) {
       const isStatic = hasModifier(m, ts.SyntaxKind.StaticKeyword);
       const doc = this.doc(m);
@@ -370,13 +397,13 @@ class Extractor {
       else if (ts.isClassStaticBlockDeclaration(m)) kind = "static-block";
       else continue; // semicolon class elements
       const name = kind === "constructor" ? "constructor" : this.memberName(m.name);
-      this.pushMember(out, { kind, name, static: isStatic, doc, params, ...this.memberWas(m.name) }, kind === "method" || kind === "constructor");
+      this.pushMember(out, m, { kind, name, static: isStatic, doc, params, ...this.memberWas(m.name) }, kind === "method" || kind === "constructor");
     }
     return out;
   }
 
-  private typeMembers(members: ts.NodeArray<ts.TypeElement>): Member[] {
-    const out: Member[] = [];
+  private typeMembers(members: ts.NodeArray<ts.TypeElement>): Array<{ member: Member; span: Span }> {
+    const out: Array<{ member: Member; span: Span; textStart: number }> = [];
     for (const m of members) {
       const doc = this.doc(m);
       let kind: MemberKind;
@@ -397,7 +424,7 @@ class Extractor {
         kind = "setter";
         params = [this.params(m.parameters)];
       } else continue;
-      this.pushMember(out, { kind, name: this.memberName(m.name), static: false, doc, params, ...this.memberWas(m.name) }, kind !== "property" && kind !== "index-signature");
+      this.pushMember(out, m, { kind, name: this.memberName(m.name), static: false, doc, params, ...this.memberWas(m.name) }, kind !== "property" && kind !== "index-signature");
     }
     return out;
   }

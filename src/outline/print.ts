@@ -42,7 +42,18 @@ export function printSection(s: PrintableSection): string {
 
 /** A whole `.husk` file: banner plus sections, separated by blank lines, newline-terminated. */
 export function printOutlineFile(sections: PrintableSection[]): string {
-  return `${[BANNER, ...sections.map(printSection)].join("\n\n")}\n`;
+  return joinOutlineFile(sections.map(printSection));
+}
+
+/** A whole `.husk` file from already printed (or user-edited) section texts. */
+export function joinOutlineFile(sectionTexts: string[]): string {
+  return `${[BANNER, ...sectionTexts].join("\n\n")}\n`;
+}
+
+/** Something the layout can place: a section path and its outline text. */
+export interface LayoutEntry {
+  path: string;
+  text: string;
 }
 
 export type LayoutMode = "per-file" | "per-dir" | "packed" | "single";
@@ -67,7 +78,7 @@ function dirFile(dir: string): string {
  * Assigns each section to an outline file path (relative to the outline dir).
  * Which `.husk` file a section lives in carries no meaning; only `// @file` headers do.
  */
-export function layoutSections<S extends PrintableSection>(sections: S[], opts: LayoutOptions): Map<string, S[]> {
+export function layoutSections<S extends LayoutEntry>(sections: S[], opts: LayoutOptions): Map<string, S[]> {
   const sorted = [...sections].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const out = new Map<string, S[]>();
   const add = (file: string, s: S) => {
@@ -90,7 +101,7 @@ export function layoutSections<S extends PrintableSection>(sections: S[], opts: 
       const { maxSectionsPerFile, maxLinesPerFile, soloAboveLines } = opts.packed;
       const byDir = new Map<string, S[]>();
       for (const s of sorted) {
-        const lines = printSection(s).split("\n").length;
+        const lines = s.text.split("\n").length;
         if (lines > soloAboveLines) {
           add(`${s.path}.husk`, s);
           continue;
@@ -103,7 +114,7 @@ export function layoutSections<S extends PrintableSection>(sections: S[], opts: 
         const parts: S[][] = [[]];
         let lines = 0;
         for (const s of list) {
-          const n = printSection(s).split("\n").length + 1;
+          const n = s.text.split("\n").length + 1;
           const cur = parts[parts.length - 1]!;
           if (cur.length > 0 && (cur.length >= maxSectionsPerFile || lines + n > maxLinesPerFile)) {
             parts.push([s]);

@@ -37,6 +37,13 @@ export type MemberKind =
   | "static-block"
   | "enum-member";
 
+/** A position in an outline file (1-based), for diagnostics. */
+export interface Loc {
+  file: string;
+  line: number;
+  col: number;
+}
+
 export interface Member {
   kind: MemberKind;
   /** Member name as written (identifier, `#private`, quoted string, number); "" when nameless. */
@@ -45,7 +52,10 @@ export interface Member {
   doc: string | null;
   /** One parameter list per signature (overloads produce several). */
   params: Param[][];
+  /** Outline text of the member (all its signatures), without its own doc comment. */
+  text: string;
   was?: string;
+  loc?: Loc;
 }
 
 /** Location of an item in its real source file (base models only). */
@@ -73,7 +83,13 @@ export interface Item {
   members: Member[];
   /** `[was X]` markers on declared names: new name → old reference (edited outlines only). */
   was?: Record<string, string>;
+  /**
+   * For containers (class, interface, enum, object type alias): the item text with every member
+   * (and member doc) cut out, so the container itself can be compared independently of member order.
+   */
+  shell?: string;
   origin?: SourceOrigin;
+  loc?: Loc;
 }
 
 export interface Section {
@@ -86,6 +102,7 @@ export interface Section {
   /** Read-only summary of re-exports (`export … from`), one entry per statement, normalized. */
   reexports: string[];
   items: Item[];
+  loc?: Loc;
 }
 
 export interface Diagnostic {

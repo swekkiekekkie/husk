@@ -192,6 +192,8 @@ Barrels (`export * from "./a"`, `export { x } from "./b"`) are wiring, so husk o
 
 **Clobber protection:** `husk outline` refuses to overwrite a `.husk` file that has pending edits, i.e. a non-empty diff, unless `--force` is passed. The same goes for the git hook. A half-finished refactor can't be lost.
 
+> **Updated in M2:** instead of refusing, `husk outline` keeps sections with pending edits verbatim and refreshes all other sections. It only refuses when an outline file is unreadable. See `04-progress.md` for why: refusing deadlocks with stale-section errors.
+
 ### 4.2 Layout (from `01 §2.5`)
 
 ```

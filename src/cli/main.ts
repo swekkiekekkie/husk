@@ -1,30 +1,26 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import type { Diagnostic } from "../model.ts";
 import { EXIT, runOutline, type OutlineResult } from "../commands/outline.ts";
+import { runPlan } from "../commands/plan.ts";
+import { formatDiagnostic, formatPlan } from "../plan/format.ts";
 import { ConfigError, loadConfig } from "../project/config.ts";
 
 const HELP = `husk: refactor JS/TS codebases by editing a compact outline of the code
 
 Usage:
-  husk outline [--check] [--force] [--json]   generate or refresh outlines
-  husk reset [--json]                          discard pending outline edits (regenerate from source)
+  husk outline [--check] [--force] [--json]   generate or refresh outlines (keeps unapplied edits)
+  husk plan [--json]                           show what the edited outlines would change
+  husk reset [--json]                          discard all outline edits (regenerate from source)
   husk help
 
 Exit codes: 0 ok, 1 errors, 2 outlines stale, 3 verification failed, 4 usage error`;
 
-export function formatDiagnostic(d: Diagnostic): string {
-  const where = d.file ? `${d.file}${d.line ? `:${d.line}:${d.col ?? 1}` : ""} ` : "";
-  return `${where}${d.severity} ${d.code}: ${d.message}${d.fix ? `\n  fix: ${d.fix}` : ""}`;
-}
-
-function report(r: OutlineResult, json: boolean, check: boolean): void {
+function reportOutline(r: OutlineResult, json: boolean, check: boolean): void {
   if (json) {
     process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
     return;
   }
   for (const d of r.diagnostics) process.stderr.write(`${formatDiagnostic(d)}\n`);
-  for (const p of r.pending) process.stderr.write(`  pending: ${p}\n`);
   if (check) {
     if (r.stale.length === 0 && r.exitCode === EXIT.ok) process.stdout.write("outlines are up to date\n");
     else for (const f of r.stale) process.stdout.write(`stale: ${f}\n`);
@@ -32,6 +28,10 @@ function report(r: OutlineResult, json: boolean, check: boolean): void {
   }
   if (r.exitCode === EXIT.ok) {
     process.stdout.write(`outlines: ${r.written.length} written, ${r.removed.length} removed, ${r.unchanged.length} unchanged\n`);
+    if (r.kept.length > 0) {
+      process.stdout.write(`kept ${r.kept.length} section(s) with unapplied edits (see \`husk plan\`; \`husk reset\` discards them):\n`);
+      for (const k of r.kept) process.stdout.write(`  ${k}\n`);
+    }
   }
 }
 
@@ -52,7 +52,13 @@ export async function main(argv: string[]): Promise<number> {
         const cfg = loadConfig(process.cwd());
         const check = command === "outline" && !!values.check;
         const r = await runOutline(cfg, { check, force: command === "reset" || !!values.force });
-        report(r, !!values.json, check);
+        reportOutline(r, !!values.json, check);
+        return r.exitCode;
+      }
+      case "plan": {
+        const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
+        const r = await runPlan(loadConfig(process.cwd()));
+        process.stdout.write(values.json ? `${JSON.stringify(r.plan, null, 2)}\n` : formatPlan(r.plan));
         return r.exitCode;
       }
       default:

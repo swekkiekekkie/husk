@@ -69,33 +69,58 @@ describe("husk outline", () => {
     expect(p.exists("husk/src/new.ts.husk")).toBe(false);
   });
 
-  test("refuses to clobber unapplied outline edits; --force overwrites", async () => {
+  test("keeps sections with unapplied edits verbatim; --force overwrites them", async () => {
     const p = project(sources, { layout: "per-dir" });
     await runOutline(p.cfg);
     const f = "husk/src/user.husk";
     p.write(f, p.read(f).replace("function getUser(", "function fetchUser[was getUser]("));
     const r = await runOutline(p.cfg);
-    expect(r.exitCode).toBe(EXIT.planErrors);
-    expect(r.pending).toEqual(["husk/src/user.husk: src/user/service.ts"]);
-    expect(r.diagnostics[0]!.code).toBe("pending-edits");
+    expect(r.exitCode).toBe(EXIT.ok);
+    expect(r.kept).toEqual(["husk/src/user.husk: src/user/service.ts"]);
     expect(p.read(f)).toContain("fetchUser[was getUser]");
 
     const forced = await runOutline(p.cfg, { force: true });
     expect(forced.exitCode).toBe(EXIT.ok);
+    expect(forced.kept).toEqual([]);
     expect(p.read(f)).not.toContain("[was");
   });
 
-  test.each([
-    ["a whitespace-only change is not an edit", (t: string) => t.replace("{…}", "{ … }"), EXIT.ok],
-    ["a doc edit is an edit", (t: string) => t.replace("/** Get. */", "/** Fetch. */"), EXIT.planErrors],
-    ["moving a declaration between sections is an edit", (t: string) => t.replace("export interface User { id: string }\n", "").replace("// @file src/user/service.ts", "export interface User { id: string }\n// @file src/user/service.ts"), EXIT.planErrors],
-    ["a syntax error is an edit", (t: string) => t.replace("{…}", "{…"), EXIT.planErrors],
-    ["a new file section is an edit", (t: string) => `${t}\n// @file src/user/repo.ts\n`, EXIT.planErrors],
-  ])("pending-edit detection: %s", async (_n, edit, expected) => {
+  test("refreshes a stale section while another section keeps its pending edit", async () => {
     const p = project(sources, { layout: "single" });
     await runOutline(p.cfg);
-    p.write("husk/outline.husk", edit(p.read("husk/outline.husk")));
-    expect((await runOutline(p.cfg)).exitCode).toBe(expected);
+    const f = "husk/outline.husk";
+    p.write(f, p.read(f).replace("/** Get. */", "/** Fetch. */"));
+    p.write("src/user/types.ts", "export interface User { id: string; name: string }\n");
+    const r = await runOutline(p.cfg);
+    expect(r.kept).toEqual(["husk/outline.husk: src/user/service.ts"]);
+    const text = p.read(f);
+    expect(text).toContain("/** Fetch. */");
+    expect(text).toContain("export interface User { id: string; name: string }");
+  });
+
+  test("an unreadable outline blocks regeneration (husk cannot tell which edits to keep)", async () => {
+    const p = project(sources, { layout: "single" });
+    await runOutline(p.cfg);
+    p.write("husk/outline.husk", p.read("husk/outline.husk").replace("{…}", "{…"));
+    const r = await runOutline(p.cfg);
+    expect(r.exitCode).toBe(EXIT.planErrors);
+    expect(r.diagnostics.map((d) => d.code)).toEqual(["syntax", "outline-unreadable"]);
+  });
+
+  test.each([
+    ["a whitespace-only change is not an edit", (t: string) => t.replace("{…}", "{ … }"), false],
+    ["a doc edit is an edit", (t: string) => t.replace("/** Get. */", "/** Fetch. */"), true],
+    ["moving a declaration between sections is an edit", (t: string) => t.replace("export interface User { id: string }\n", "").replace("// @file src/user/service.ts", "export interface User { id: string }\n// @file src/user/service.ts"), true],
+    ["a new file section is an edit", (t: string) => `${t}\n// @file src/user/repo.ts\n`, true],
+  ])("pending-edit detection: %s", async (_n, edit, kept) => {
+    const p = project(sources, { layout: "single" });
+    await runOutline(p.cfg);
+    const edited = edit(p.read("husk/outline.husk"));
+    p.write("husk/outline.husk", edited);
+    const r = await runOutline(p.cfg);
+    expect(r.exitCode).toBe(EXIT.ok);
+    expect(r.kept.length > 0).toBe(kept);
+    if (kept) expect(p.read("husk/outline.husk")).toContain(edited.includes("Fetch") ? "/** Fetch. */" : "// @file src/user");
   });
 
   test("a stale section is regenerated even if it was edited (its edits could not be applied anyway)", async () => {
@@ -154,11 +179,14 @@ describe("cli", () => {
     expect(r.stdout).toBe("outlines: 1 written, 0 removed, 0 unchanged\n");
     expect(run(p.root, "outline", "--check").stdout).toBe("outlines are up to date\n");
     p.write("husk/outline.husk", p.read("husk/outline.husk").replace("getUser(", "load[was getUser]("));
-    const blocked = run(p.root, "outline");
-    expect(blocked.status).toBe(EXIT.planErrors);
-    expect(blocked.stderr).toContain("error pending-edits");
-    expect(blocked.stderr).toContain("fix: run `husk apply` first");
+    const kept = run(p.root, "outline");
+    expect(kept.status).toBe(EXIT.ok);
+    expect(kept.stdout).toContain("kept 1 section(s) with unapplied edits");
+    const plan = run(p.root, "plan");
+    expect(plan.status).toBe(EXIT.ok);
+    expect(plan.stdout).toBe("husk plan: 1 op, 0 errors, 0 warnings\n  rename       src/user/service.ts:getUser → load\n");
     expect(run(p.root, "reset").status).toBe(EXIT.ok);
+    expect(run(p.root, "plan").stdout).toBe("husk plan: 0 ops, 0 errors, 0 warnings\n");
     expect(run(p.root, "bogus").status).toBe(EXIT.usage);
     expect(run(p.root, "outline", "--nope").status).toBe(EXIT.usage);
   });
