@@ -2,6 +2,8 @@
 
 Status: **draft for review**.
 
+> This is the v1 (TypeScript/JavaScript) design. The proposed generalization to other languages is in `06-multi-language-architecture.md` (draft, 2026-12-17). Its §12 says what happens to each decision below. Note that §2.2 of `01-ideation.md` and §3.3 here claim `[was X]` can never be valid code: that holds for TypeScript, not for every language.
+
 Inputs:
 - `00-brief.md`, including the owner decisions;
 - `01-ideation.md`.

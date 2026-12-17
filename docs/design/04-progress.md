@@ -2,6 +2,32 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-17 — N0: fixes for 0.1.x (not committed, awaiting the owner's review)
+
+- Owner (message 21): design accepted as read (through the Python document), recommendations accepted, N0 may start.
+- **Fixed, as scoped by Q15:** F1, F2, F7, F9, F10, F11, F13, with the variants that share their root causes. Regression tests in `test/regressions/`, seven new fixtures, and a fixture harness that compares bytes.
+- **Decisions made while implementing, for the review:**
+  - **F13 needed the second hash now.** Part of format v2 (Q11) moves from N3 into this release. Quoted paths and `@wiring` did not come along. Since the format changes, 0.2.0 may be the more honest version number; the version is not bumped.
+  - **F1 and F2 fail closed.** Identity is N1. Until then repeated names are refused where lookup by name can't reach the right declaration (`duplicate-name`).
+  - **Enum member reorders are mostly refused,** by the check that a reorder keeps every node. Making them work, and the silent value change of implicit members (Q25), are not part of N0.
+  - **Writes into `node_modules`, and an `outlineDir` at the root or in `node_modules`, are refused.**
+  - Moved code that needs a repeated name gets every declaration of it exported. Exporting only the needed one was tried and wrote code that fails to load.
+  - Hooks with `{files}` are skipped for file names with shell syntax, whether outlines or the repository introduced them.
+- **Why the tests missed these bugs:** `spikes/s6-why-the-tests-missed.md`.
+- **Found on the way and not fixed:** listed under "Known bugs" in `docs/limitations.md`. Also: `husk outline` scans differently on Node 22.14 and later for directory excludes, the dirty guard treats paths as pathspecs, and a UTF-16 importer is invisible to renames.
+
+## 2026-12-17 — Multi-language planning, part 1 (documents only)
+
+- Owner's brief for generalizing husk to many languages (one codebase, one backend per language, Python first): `05-multi-language-brief.md`.
+- **Part 1 drafted, awaiting review:** `06-multi-language-architecture.md`, with the interfaces in `06a-backend-contract.md`. Open questions Q10–Q16 are at its top.
+- **Language set:** `07-language-selection.md`, approved by the owner (Q17).
+- **Spike S5** (`spikes/s5-generalization-audit.md`) found bugs in 0.1.0 while testing the design's assumptions, including lost code, silent behaviour changes and writes outside the project root. **None are fixed yet**: this session changed no code.
+- **Part 2 researched** for Python, Go, Rust, C/C++ and Java (Q17 decided): `languages/`, with the shared-parser spike in `languages/00-shared-frontend.md`. The key claims of each were re-checked in a second pass.
+- **Beyond top-level** analysed in `08-beyond-top-level.md`, after the owner said the scope might widen.
+- **`09-part2-synthesis.md`** is the single list of what part 2 changes about part 1 (AM1–AM15) and of all new decisions (Q19–Q26). Its main result: 06's three safety checks are not sufficient in any of the five languages.
+- The S5 bugs are deferred by the owner.
+- Not started: revising 06 and 06a (after review), the multi-language testing plan, part 3 (UX, `husk status`).
+
 ## 2026-12-15 — Release preparation for 0.1.0, branch `release-0.1.0`
 
 - Owner decisions: npm name `husk-refactor` (the command is `husk`); repository `swekkiekekkie/husk` (not created yet); LICENSE keeps the git name; **the verbatim input log is not published**. It was removed from the repository and **erased from the entire git history** with `git filter-repo`, verified: no commit or tree contains it, and no unreachable objects remain. A local copy is kept git-ignored.
