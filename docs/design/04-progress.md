@@ -2,7 +2,7 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
-## 2026-12-17 — N4: the TS syntax frontend, registry and config (not committed as a release; awaiting the owner's review)
+## 2026-12-17 — N4: the TS syntax frontend, registry and config (released as 0.2.2; the 0.2.1 tag was deleted, message 33)
 
 - Owner (messages 31, 32): head start on N4 with husk doing the restructuring; v0.2.1 was tagged and pushed, but the npm publish needs the owner's 2FA and the owner decided to **skip 0.2.1 and publish N4 as 0.2.2**. husk 0.2.1 was installed from a local `npm pack` of the tag, and later from a worktree of HEAD, to restructure this repository.
 - **Done by husk** (commits say so): 19 file moves into `src/core/` and `src/backends/typescript/syntax/` (53 files rewired); the tokenizer, extractor and doc placement split out of core files; the model into `backend-api/` with `NodeId`; the frontend's data types into `backend-api/syntax.ts`; the safety level types into core config. By hand: three prose/test path references and one dynamic `import()` husk reported but doesn't rewrite.

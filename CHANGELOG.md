@@ -2,24 +2,9 @@
 
 All notable changes to husk are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and husk uses [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-17
 
-### Changed
-
-- husk is now built as a core that knows no language and one backend per language, TypeScript and JavaScript being the first (design 06). Outlines are byte-identical to those of 0.2.1.
-- `husk.config.json` accepts `languages`, with a block of options per language. Without it the project is TypeScript, as before.
-- An outline section for a file no backend reads (`// @file notes.md`) is refused as `no-backend`.
-
-### Fixed
-
-- A section that was out of date but held no edits blocked every plan (`stale-section`). It is left out now, until `husk outline` refreshes it.
-- A comment written in an outline between two declarations was ignored, and erased by the next refresh. It is refused now, like any edit husk can't apply.
-- Moving the first declaration of a file below a file header comment, when the file still used it, failed with `internal-edit-conflict`.
-- An import husk added to a file that had none used no file extension, even where the project's other imports have one and its module resolution requires it.
-
-## [0.2.1] - 2026-12-17
-
-More correctness fixes: edits of declarations whose name repeats, outline edits that went unnoticed, and checks that the result matches the edit before anything is written.
+Edits of declarations whose name repeats, outline edits that went unnoticed, and checks that the result matches the edit before anything is written. Internally, husk is now a core that knows no language plus one backend per language, TypeScript and JavaScript being the first. (0.2.1 was tagged but never published; its changes are here.)
 
 ### Fixed
 
@@ -30,9 +15,13 @@ More correctness fixes: edits of declarations whose name repeats, outline edits 
 - A rewritten file lost its executable bit, and lines husk added to a CRLF file used LF. A byte order mark could end up after an added import.
 - A source file that is a link was replaced by a copy, leaving the file it points to unchanged. That is now refused.
 - Outline edits went unnoticed, and could be erased by the next refresh or apply: text after `${…}` in a template containing `//`, inside a regular expression, comments, and indentation inside a doc comment. Comment edits are refused now, and doc indentation is applied.
+- A comment written in an outline between two declarations was ignored, and erased by the next refresh. It is refused now, like any edit husk can't apply.
 - A file with a space in its path, a file that isn't UTF-8, or a line of code starting with `// @file` made `husk outline` fail for the whole project. Paths are quoted where needed, and a file husk can't outline gets an `// @unreadable` line.
 - A move out of a section you left out of the outline was undone by `husk outline`.
+- A section that was out of date but held no edits blocked every plan (`stale-section`). It is left out now, until `husk outline` refreshes it.
 - After `husk apply`, a `postApply` formatter left the outlines out of date, and `postOutline` ran without being asked for.
+- Moving the first declaration of a file below a file header comment, when the file still used it, failed with `internal-edit-conflict`.
+- An import husk added to a file that had none used no file extension, even where the project's other imports have one and its module resolution requires it.
 
 ### Changed
 
@@ -44,6 +33,9 @@ More correctness fixes: edits of declarations whose name repeats, outline edits 
 - Comments next to a member move with it when members are reordered, and can't be edited in the outline.
 - `postOutline` no longer runs when `husk apply` regenerates the outlines.
 - Before writing, `husk apply` checks that outlining the result gives the edited outline (`closure-mismatch`), that a reorder only reorders and a doc edit only edits the doc (`unexplained-edit`), and that no file changed on disk in the meantime (`changed-during-apply`).
+- `husk.config.json` accepts `languages`, with a block of options per language. Without it the project is TypeScript, as before.
+- An outline section for a file no backend reads (`// @file notes.md`) is refused as `no-backend`.
+- Outlines are byte-identical to those of 0.2.0 for files 0.2.0 could outline.
 
 ## [0.2.0] - 2026-12-17
 
@@ -114,6 +106,6 @@ First release.
 - **Commands:** `husk rename`, `husk mv` and `husk reorder` as outline edits; `husk show`; `husk init` with an optional pre-commit hook; `husk reset`.
 - **Configuration:** `husk.config.json` with `pinnedFiles`, safety levels and hooks (`postApply`, `postOutline`), e.g. to regenerate API documentation.
 
-[0.2.1]: https://github.com/swekkiekekkie/husk/releases/tag/v0.2.1
+[0.2.2]: https://github.com/swekkiekekkie/husk/releases/tag/v0.2.2
 [0.2.0]: https://github.com/swekkiekekkie/husk/releases/tag/v0.2.0
 [0.1.0]: https://github.com/swekkiekekkie/husk/releases/tag/v0.1.0
