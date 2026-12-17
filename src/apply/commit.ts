@@ -2,7 +2,7 @@
  * Writing an applied workspace to disk (design §7.4): dirty-tree guard, atomic write, git mv.
  */
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, copyFileSync, lstatSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Diagnostic } from "../model.ts";
 import type { Workspace } from "../engine/workspace.ts";
@@ -61,6 +61,29 @@ function faultAfter(): number {
 }
 
 /**
+ * The form of each file as it was (06 §10): line endings and a byte order mark. Text that husk
+ * wrote uses `\n` and doesn't know about the BOM, so it is brought in line before anything is
+ * shown or written.
+ */
+export function keepForm(ws: Workspace): void {
+  const renamedFrom = new Map(ws.renames.map((r) => [r.to, r.from]));
+  for (const [path, now] of ws.changes()) {
+    if (now === null) continue;
+    const original = ws.original(renamedFrom.get(path) ?? path) ?? null;
+    if (original === null) continue;
+    let text = now;
+    const crlf = (original.match(/\r\n/g) ?? []).length;
+    const lf = (original.match(/\n/g) ?? []).length - crlf;
+    if (crlf > lf) text = text.replace(/\r?\n/g, "\r\n");
+    if (original.startsWith("\uFEFF") && !text.startsWith("\uFEFF")) text = `\uFEFF${text.replace("\uFEFF", "")}`;
+    if (text !== now) ws.write(path, text);
+  }
+}
+
+/** A file changed on disk while husk was applying: its snapshot is out of date. */
+export class ChangedOnDiskError extends Error {}
+
+/**
  * Write all changes, or none (design 06 §10).
  *
  * Prepare: every new content goes to a temp file next to its target, and every original that will
@@ -88,6 +111,19 @@ export function writeChanges(ws: Workspace): { written: string[]; renamed: Array
     if (first !== undefined) createdDirs.push({ first, last });
   };
 
+  // The snapshot husk applied against must still be what is on disk.
+  for (const [rel, text] of changes) {
+    const original = ws.original(renamedFrom.get(rel) ?? rel) ?? null;
+    if (text === null || original === null) continue;
+    let now: string | null;
+    try {
+      now = readFileSync(join(root, renamedFrom.get(rel) ?? rel), "utf8");
+    } catch {
+      now = null;
+    }
+    if (now !== original) throw new ChangedOnDiskError(`${renamedFrom.get(rel) ?? rel} changed on disk while husk was applying the plan; nothing was written`);
+  }
+
   try {
     for (const [rel, text] of changes) {
       if (text === null) continue;
@@ -99,6 +135,9 @@ export function writeChanges(ws: Workspace): { written: string[]; renamed: Array
       temps.push({ rel, tmp });
       try {
         writeFileSync(fd, text);
+        // Keep the mode of the file it replaces (an executable script stays executable).
+        const was = renamedFrom.get(rel) ?? rel;
+        if ((ws.original(was) ?? null) !== null) fchmodSync(fd, statSync(join(root, was)).mode & 0o7777);
       } finally {
         closeSync(fd);
       }

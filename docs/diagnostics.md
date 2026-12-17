@@ -64,9 +64,11 @@ Each message includes a `fix:` line with what to do. This page adds context.
 | `dirty-tree` | Files husk would change have uncommitted modifications. | Commit or stash them, or use `--force`. |
 | `verify-failed` | Type checking found new errors: with `--verify`, or automatically after renaming members of interfaces or type literals, when an object literal of that shape couldn't be reached. | See the listed errors. For structural renames: keep the name, or rename the listed properties by hand. |
 | `stale-plan` | The plan doesn't fit the code as it is now. | Run `husk plan` again. |
+| `excluded-file` | The refactor would edit files that aren't husk's source files (outside `include`, or excluded), e.g. a test that uses a renamed name. With `--allow-guarded` it's a warning. | If they should change too, `husk apply --allow-guarded`. Otherwise leave unchanged what they use. |
+| `changed-during-apply` | A file changed on disk while husk was applying. Nothing was written. | Run `husk apply` again. |
 | `write-failed` | Writing failed. husk put everything back, or the message says what it couldn't and where the originals are. | Check permissions and disk space. |
 | `outline-write-failed` | The code was changed, but the outlines couldn't be regenerated. | Fix the cause, then `husk reset`. |
-| `unsafe-path` | husk would write where it mustn't: outside the project, into `.git` or `node_modules`, through a link, or to a new path that is taken, malformed or not a source file. | Use a normal path inside the project. For files of the same repository, run husk from a root that contains them. |
+| `unsafe-path` | husk would write where it mustn't: outside the project, into `.git` or `node_modules`, through a link or onto a source file that is a link, or to a new path that is taken, malformed or not a source file. | Use a normal path inside the project. For files of the same repository, run husk from a root that contains them. |
 | `not-utf8` | The refactor would rewrite a file that isn't UTF-8. Nothing was written. | Convert the file to UTF-8, or leave it and what it uses unchanged. |
 | `export-added` (note) | husk added `export` to a declaration because moved code now imports it. | Nothing. |
 | `param-propagated` (note) | A parameter rename was carried to an implementation, or skipped because that implementation used another name. | Nothing. |
@@ -89,4 +91,4 @@ See [Safety](safety.md#evaluation-order) for explanations and examples.
 
 ## Internal errors
 
-`internal-render`, `internal-edit-conflict` and `internal-lost-node` mean husk hit a bug or a syntax it doesn't support. Nothing is written. Please report them with the file or outline that triggers them.
+`internal-render`, `internal-edit-conflict`, `internal-lost-node`, `closure-mismatch` (the result wouldn't match the edited outline) and `unexplained-edit` (a reorder or doc edit would change more than it should) mean husk hit a bug or a syntax it doesn't support. Nothing is written. Please report them with the file or outline that triggers them.

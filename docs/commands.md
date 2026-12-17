@@ -89,7 +89,7 @@ Operations name their subject by its original file and name. Members are written
 ## `husk apply`
 
 ```sh
-husk apply [--dry-run] [--verify[=full]] [--accept-risk] [--force] [--json]
+husk apply [--dry-run] [--verify[=full]] [--accept-risk] [--force] [--allow-guarded] [--json]
 ```
 
 Carries the outline edits into the code, then regenerates the outlines.
@@ -107,6 +107,7 @@ Carries the outline edits into the code, then regenerates the outlines.
 | `--verify=full` | Like `--verify`, for the whole project. |
 | `--accept-risk` | Apply even though there are evaluation-order risk warnings. See [Safety](safety.md#accepting-risks). |
 | `--force` | Apply even when files husk would change have uncommitted modifications. |
+| `--allow-guarded` | Allow what husk refuses because it is rarely meant: editing files that aren't husk's source files, such as excluded tests that use a renamed name. Each is still reported as a warning. Writing into `.git`, `node_modules`, the outline directory or the config is never allowed. |
 | `--json` | The full result as JSON: plan, applied operations, diff, files written and renamed, diagnostics. |
 
 husk uses `git mv` for renamed files that git tracks, so history follows them.

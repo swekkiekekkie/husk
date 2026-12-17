@@ -4,7 +4,7 @@
 import ts from "typescript";
 import type { ExportKind } from "../model.ts";
 import { getDoc } from "../outline/syntax.ts";
-import type { TextEdit } from "../engine/workspace.ts";
+import { applyEdits, type TextEdit } from "../engine/workspace.ts";
 
 export class DeclEditError extends Error {}
 
@@ -39,6 +39,20 @@ export function docEdits(sf: ts.SourceFile, node: ts.Node, doc: string | null): 
   const next = reindentDoc(doc, indent);
   if (existing) return [{ start: existing.start, end: existing.end, text: next }];
   return [{ start, end: start, text: `${next}\n${indent}` }];
+}
+
+/**
+ * Conservation for docs (06 §9.3): edits for the doc of `node` may only touch the doc and the
+ * whitespace between it and the node, and leave at most one doc comment there. Returns why not.
+ */
+export function docEditProblem(sf: ts.SourceFile, node: ts.Node, edits: readonly TextEdit[]): string | undefined {
+  const start = node.getStart(sf);
+  const from = getDoc(sf, node)?.start ?? start;
+  const outside = edits.find((e) => e.start < from || e.end > start);
+  if (outside) return `it would change text outside the doc (offsets ${outside.start}–${outside.end})`;
+  const region = applyEdits(sf.text.slice(from, start), edits.map((e) => ({ ...e, start: e.start - from, end: e.end - from })));
+  if (!/^\s*(\/\*\*(?:(?!\*\/)[\s\S])*\*\/\s*)?$/.test(region)) return "the text above the declaration would not be a single doc comment";
+  return undefined;
 }
 
 function modifier(node: ts.Node, kind: ts.SyntaxKind): ts.Node | undefined {

@@ -23,13 +23,13 @@ function checkPinned(cfg: HuskConfig, plan: Plan, base: Section[]): Diagnostic[]
       out.push({ severity: "error", code: "pinned-file", message: `${op.from} is pinned (pinnedFiles), so it cannot be renamed or moved`, file: op.from, fix: "keep its `// @file` header as it is" });
     }
     if (op.op === "move" && pinned(op.file)) {
-      const item = base.find((s) => s.path === op.file)?.items.find((i) => i.names[0] === op.name);
+      const item = base.find((s) => s.path === op.file)?.items.find((i) => i.id === op.node);
       if (item?.exported === "default") {
         out.push({ severity: "error", code: "pinned-file", message: `${op.name} is the default export of ${op.file}, which is pinned (pinnedFiles); it cannot move out`, file: op.file, fix: "keep it in its file" });
       }
     }
     if (op.op === "rename" && pinned(op.file)) {
-      const item = base.find((s) => s.path === op.file)?.items.find((i) => i.names[0] === op.name);
+      const item = base.find((s) => s.path === op.file)?.items.find((i) => i.id === op.node);
       if (item?.exported === "default") {
         out.push({ severity: "warning", code: "pinned-file", message: `${op.file} is pinned; renaming its default export ${op.name} may matter to the framework (e.g. display names)`, file: op.file });
       }
@@ -55,6 +55,9 @@ function checkNewPaths(cfg: HuskConfig, edited: Section[], base: Section[]): Dia
 export interface PlanResult {
   exitCode: number;
   plan: Plan;
+  /** The outlines of the current sources, and the outlines as edited: what the plan was made from. */
+  base: Section[];
+  edited: Section[];
 }
 
 export async function runPlan(cfg: HuskConfig): Promise<PlanResult> {
@@ -81,5 +84,5 @@ export async function runPlan(cfg: HuskConfig): Promise<PlanResult> {
   const plan: Plan = hasErrors({ diagnostics }) ? { ops: [], diagnostics } : diff(base.sections, edited);
   if (plan.diagnostics !== diagnostics) plan.diagnostics = [...diagnostics, ...plan.diagnostics];
   plan.diagnostics.push(...checkPinned(cfg, plan, base.sections));
-  return { exitCode: hasErrors(plan) ? EXIT.planErrors : EXIT.ok, plan };
+  return { exitCode: hasErrors(plan) ? EXIT.planErrors : EXIT.ok, plan, base: base.sections, edited };
 }

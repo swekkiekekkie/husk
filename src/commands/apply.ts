@@ -4,12 +4,14 @@
 import type { Diagnostic } from "../model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";
-import { guardDirty, guardIndex, writeChanges, WriteFailedError } from "../apply/commit.ts";
+import { ChangedOnDiskError, guardDirty, guardIndex, keepForm, writeChanges, WriteFailedError } from "../apply/commit.ts";
 import { residualReferences } from "../apply/residual.ts";
 import { verifyTypes, type VerifyMode } from "../apply/verify.ts";
 import { Workspace } from "../engine/workspace.ts";
+import { checkClosure } from "../check/closure.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
-import { checkChanges, checkOutlineFiles } from "../project/boundary.ts";
+import { baseSection } from "../project/base.ts";
+import { checkChanges, checkOutlineFiles, guardExcluded } from "../project/boundary.ts";
 import { runHooks } from "../project/hooks.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { scanSources } from "../project/scan.ts";
@@ -24,6 +26,8 @@ export interface ApplyOptions {
   acceptRisk?: boolean;
   /** Type-check before/after and refuse new errors (design §7.3). */
   verify?: VerifyMode;
+  /** Allow what husk guards against because it is rarely meant, e.g. editing excluded files. */
+  allowGuarded?: boolean;
 }
 
 export interface ApplyResult {
@@ -60,7 +64,7 @@ export function workspaceDiff(ws: Workspace): string {
 }
 
 export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promise<ApplyResult> {
-  const { plan } = await runPlan(cfg);
+  const { plan, base, edited } = await runPlan(cfg);
   const result: ApplyResult = { exitCode: EXIT.ok, plan, applied: [], diff: "", written: [], renamed: [], diagnostics: [...plan.diagnostics] };
   if (hasErrors(plan)) {
     result.exitCode = EXIT.planErrors;
@@ -75,10 +79,30 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     result.exitCode = EXIT.planErrors;
     return result;
   }
+  // Outline closure (06 §9.2), before anything is shown or written.
+  const changed = new Set([...ws.changes()].filter(([, t]) => t !== null).map(([p]) => p));
+  const closure = checkClosure({
+    base,
+    edited,
+    ops: plan.ops,
+    outline: (path) => (ws.exists(path) ? baseSection(path, ws.read(path), cfg).section : undefined),
+    changed,
+    written: (path) => ws.writtenIn(path),
+    autoExported: new Set(report.diagnostics.filter((d) => d.code === "export-added").map((d) => `${d.file}\0${/^exported (\S+) in/.exec(d.message)?.[1]}`)),
+  });
+  if (closure.length > 0) {
+    result.diagnostics.push(...closure);
+    result.exitCode = EXIT.planErrors;
+    return result;
+  }
+  keepForm(ws);
   const files = [...ws.changes().keys()].map((path) => ({ path, original: ws.original(path) ?? null }));
   const unsafe = checkChanges(cfg, files);
+  const guarded = unsafe.length === 0 ? guardExcluded(cfg, files, !!opts.allowGuarded) : [];
+  result.diagnostics.push(...guarded.filter((d) => d.severity !== "error"));
   const boundary = [
     ...unsafe,
+    ...guarded.filter((d) => d.severity === "error"),
     ...(unsafe.length === 0 ? guardIndex(cfg.root, files.filter((f) => f.original === null).map((f) => f.path)) : []),
     // apply regenerates the outlines afterwards: find out now whether it can.
     ...checkOutlineFiles(cfg, (await readOutlines(cfg)).keys()),
@@ -132,6 +156,11 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     result.written = w.written;
     result.renamed = w.renamed;
   } catch (e) {
+    if (e instanceof ChangedOnDiskError) {
+      result.diagnostics.push({ severity: "error", code: "changed-during-apply", message: e.message, fix: "run `husk apply` again" });
+      result.exitCode = EXIT.planErrors;
+      return result;
+    }
     if (!(e instanceof WriteFailedError)) throw e;
     result.diagnostics.push({ severity: "error", code: "write-failed", message: e.message });
     result.exitCode = EXIT.planErrors;

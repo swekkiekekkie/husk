@@ -32,7 +32,6 @@ husk doesn't detect these yet, so check the diff for them:
 - **Solution-style tsconfigs** (`references`) hide importers that use path aliases.
 - **Reordering enum members** without explicit values changes their values.
 - **Directives** such as `"use client"` can be reordered below code, where they stop working.
-- **File mode, links and CRLF:** a rewritten file loses its executable bit, a linked source file is replaced by a regular one, and inserted lines use LF.
 - **Comments inside import and export lists** that husk rewrites are dropped.
 - **Some outline edits go unnoticed:** whitespace inside strings and doc comments, and text in some templates and regexes. Refreshing can revert them.
 - **A moved declaration can return to its section** when you deleted that whole section and run `husk outline`.

@@ -31,8 +31,8 @@ import { baseSection } from "../project/base.ts";
 import { parseSource } from "../outline/syntax.ts";
 import { memberRef } from "../plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
-import { ArrangeError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
-import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
+import { ArrangeError, ConservationError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
+import { DeclEditError, docEditProblem, docEdits, exportEdits } from "./decledit.ts";
 import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
 import { resolveSpecifier, specifierFor } from "./imports.ts";
 import { computeMoves } from "./move.ts";
@@ -179,6 +179,7 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
   }
 
   // Phase 1: file renames.
+  ws.reason = "file";
   for (const op of of("renameFile")) {
     if (ws.exists(op.to)) {
       fail("file-rename-conflict", `cannot rename ${op.from} to ${op.to}: it already exists`, op.from);
@@ -197,6 +198,7 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
   if (hasErrors(report)) return report;
 
   // Phase 2: all renames in one batch against one snapshot.
+  ws.reason = "rename";
   const requests: RenameRequest[] = [];
   /** Name positions each top-level rename may change: every declaration of its item. */
   const mayRename = new Set<string>();
@@ -258,6 +260,7 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
   const baselineFiles = new Map(projectFiles(ws).map((p) => [p, ws.read(p)] as const));
 
   // Phase 3: moves, all in one batch.
+  ws.reason = "move";
   const moveOps = of("move");
   if (moveOps.length > 0) {
     const r = computeMoves(
@@ -294,6 +297,7 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
   }
 
   // Phase 4: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
+  ws.reason = "export";
   for (const op of of("setExport")) {
     const { file, sf, top } = locate(ws, op.node);
     const name = top.nameNode?.text ?? op.name;
@@ -322,14 +326,16 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
   if (hasErrors(report)) return report;
 
   // Phase 5: reorders, by identity.
+  ws.reason = "arrange";
   for (const op of of("reorder")) {
     try {
       const r = reorderTopLevel(op.file, ws.read(op.file), op.nodes, keyAt(ws, op.file, "item"));
       ws.write(op.file, r.text, r.map);
       report.applied.push(`reorder ${op.file}`);
     } catch (e) {
-      if (!(e instanceof ArrangeError)) throw e;
-      fail("cannot-reorder", e.message, op.file);
+      if (e instanceof ConservationError) fail("unexplained-edit", e.message, op.file);
+      else if (e instanceof ArrangeError) fail("cannot-reorder", e.message, op.file);
+      else throw e;
     }
   }
   for (const op of of("reorderMembers")) {
@@ -340,19 +346,27 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
       ws.write(at.file, r.text, r.map);
       report.applied.push(`reorder ${op.file}:${op.owner}`);
     } catch (e) {
-      if (!(e instanceof ArrangeError)) throw e;
-      fail("cannot-reorder", e.message, at.file);
+      if (e instanceof ConservationError) fail("unexplained-edit", e.message, at.file);
+      else if (e instanceof ArrangeError) fail("cannot-reorder", e.message, at.file);
+      else throw e;
     }
   }
   if (hasErrors(report)) return report;
 
   // Phase 6: docs.
+  ws.reason = "doc";
   for (const op of of("doc")) {
     const item = ws.anchors.get(itemIdOf(op.node));
     if (!item) throw new LostNode(op.node);
     const at = locate(ws, op.node, parseSource(item.file, ws.read(item.file)));
     const node = at.group?.[0] ?? at.top.statements[0]!;
-    ws.edit(at.file, docEdits(at.sf, node, op.doc));
+    const edits = docEdits(at.sf, node, op.doc);
+    const problem = docEditProblem(at.sf, node, edits);
+    if (problem) {
+      fail("unexplained-edit", `the doc of ${op.file}:${op.member ? memberRef(op.name, op.member, op.static) : op.name}: ${problem}; this is a husk bug, please report it`, at.file);
+      continue;
+    }
+    ws.edit(at.file, edits);
     report.applied.push(`doc     ${op.file}:${op.member ? memberRef(op.name, op.member, op.static) : op.name}`);
   }
   if (hasErrors(report)) return report;

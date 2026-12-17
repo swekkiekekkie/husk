@@ -23,7 +23,7 @@ const HELP = `husk: read, restructure and document JavaScript/TypeScript code th
 Usage:
   husk outline [--check] [--force] [--json]   generate or refresh outlines (keeps unapplied edits)
   husk plan [--json]                           show what the edited outlines would change
-  husk apply [--dry-run] [--verify[=full]] [--accept-risk] [--force] [--json]
+  husk apply [--dry-run] [--verify[=full]] [--accept-risk] [--force] [--allow-guarded] [--json]
                                                apply the edited outlines to the code
   husk reset [--json]                          discard all outline edits (regenerate from source)
 
@@ -93,10 +93,10 @@ export async function main(argv: string[]): Promise<number> {
         const args = rest.map((a) => (a === "--verify=full" ? "--verify-full" : a === "--verify=affected" ? "--verify" : a));
         const { values } = parseArgs({
           args,
-          options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, "accept-risk": { type: "boolean" }, verify: { type: "boolean" }, "verify-full": { type: "boolean" }, json: { type: "boolean" } },
+          options: { "dry-run": { type: "boolean" }, force: { type: "boolean" }, "accept-risk": { type: "boolean" }, verify: { type: "boolean" }, "verify-full": { type: "boolean" }, "allow-guarded": { type: "boolean" }, json: { type: "boolean" } },
         });
         const verify = values["verify-full"] ? "full" : values.verify ? "affected" : undefined;
-        const r = await runApply(loadConfig(process.cwd()), { dryRun: !!values["dry-run"], force: !!values.force, acceptRisk: !!values["accept-risk"], ...(verify ? { verify } : {}) });
+        const r = await runApply(loadConfig(process.cwd()), { dryRun: !!values["dry-run"], force: !!values.force, acceptRisk: !!values["accept-risk"], allowGuarded: !!values["allow-guarded"], ...(verify ? { verify } : {}) });
         if (values.json) {
           process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
           return r.exitCode;

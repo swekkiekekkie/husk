@@ -10,12 +10,16 @@ All notable changes to husk are documented here. The format follows [Keep a Chan
 - Moving `const a = 1, b = 2` rewired importers of the first name only.
 - Moving a declaration into the file it imports from was refused as a name conflict.
 - Renaming a declaration, member or parameter whose name is also a keyword (`get`, `type`, `delete`, …) was refused as an unsupported edit.
+- A rewritten file lost its executable bit, and lines husk added to a CRLF file used LF. A byte order mark could end up after an added import.
+- A source file that is a link was replaced by a copy, leaving the file it points to unchanged. That is now refused.
 
 ### Changed
 
 - `husk plan --json`: each op carries `node` (or `nodes` for reorders), the id of the declaration it changes, and `rename` its `binding` index.
 - A rename or move that would split declarations TypeScript treats as one symbol is refused (`merged-declaration`, `move-merged-declaration`). `duplicate-name` is gone.
 - `[was path:name~2]` names the second declaration of a name in a file.
+- `husk apply` refuses to edit files that aren't husk's source files, such as excluded tests that use a renamed name (`excluded-file`). `--allow-guarded`, a new flag for what husk refuses because it is rarely meant, allows it.
+- Before writing, `husk apply` checks that outlining the result gives the edited outline (`closure-mismatch`), that a reorder only reorders and a doc edit only edits the doc (`unexplained-edit`), and that no file changed on disk in the meantime (`changed-during-apply`).
 
 ## [0.2.0] - 2026-12-17
 

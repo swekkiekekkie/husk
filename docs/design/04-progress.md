@@ -2,6 +2,18 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-17 — N2: closure, conservation for arrange and docs, write boundary (accepted by the owner in message 28, with the change below)
+
+- Owner (message 27): N1 accepted, commit and continue with N2.
+- **Closure in apply (06 §9.2)**, `check/closure.ts`, run on the applied workspace before anything is shown or written. **Strict:** the declarations and members of each changed or edited file, their order, names, kinds and export (`export` added for moved code allowed). **Content** (code, docs, parameters) may differ from the edited outline only inside a declaration that a file rename, rename, move or export edit wrote into, as the workspace now records per range and phase (`Workspace.reason`, `writtenIn`). That is how the five `closureExempt` cases of the fixture harness pass: shorthand properties, namespace imports, rewired `declare module "./x"` names. Failures are `closure-mismatch`, a husk bug.
+- **Conservation (06 §9.3)** for the two changes the core makes itself: arrange checks that its result is the old text cut into pieces, each used exactly once; doc edits may only touch the doc and the whitespace before the node and leave one doc comment. Failures are `unexplained-edit`.
+- **Write boundary (06 §10), what was missing after N0:** line endings and BOM kept (`keepForm`), file mode kept, a source file that is a link refused, and the disk compared with the snapshot before the swap (`changed-during-apply`). F12 fixed.
+- **Decisions for the review:**
+  - **Excluded files are guarded.** First kept editable, as `exclude` meant "not outlined". Owner (message 28): refuse it, and allow it only with a flag. `excluded-file` refuses edits to existing files outside `include` or excluded; `--allow-guarded`, a new catch-all for what husk refuses because it is rarely meant, turns it into a warning. It is separate from `--force` (uncommitted changes) and `--accept-risk` (evaluation-order risks), and never allows writing into `.git`, `node_modules`, the outline directory or the config.
+  - Closure is structural plus content where nothing explains a change, not the token comparison of N3. It sees only what outlines show; conservation for backend changes (N6) covers the rest.
+  - The fixture harness keeps its own, stricter O3 with its exemptions, as a second opinion.
+- Also: `pinnedFiles` found the moved or renamed item by name (missed in N1); it uses the node id now.
+
 ## 2026-12-17 — N1: node identity and bindings (branch `multi-language`, accepted by the owner in message 27)
 
 - Owner (message 26): start executing N1–N6, report after each step, use husk for restructuring where possible.

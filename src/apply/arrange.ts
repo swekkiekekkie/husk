@@ -19,6 +19,9 @@ import { asContainer, containerMembers, memberGroups, statementAt } from "../eng
 
 export class ArrangeError extends Error {}
 
+/** The arrangement would remove or invent text: never a user's error (06 §9.3). */
+export class ConservationError extends Error {}
+
 /** The rearranged text, and where each offset of the old text went. */
 export interface Rearranged {
   text: string;
@@ -95,12 +98,31 @@ function rearrange(text: string, segs: Segment[], order: string[], what: string)
     nodes.push(...nodesOf.get(key)!);
   }
   const tail = segs[segs.length - 1]?.end ?? 0;
-  moved.push({ from: tail, to: out.length, len: text.length - tail + 1 });
+  moved.push({ from: tail, to: out.length, len: text.length - tail });
+  const result = out + text.slice(tail);
+  conserved(text, result, moved, what);
   const map = (offset: number) => {
+    if (offset === text.length) return result.length;
     const m = moved.find((x) => x.from <= offset && offset < x.from + x.len);
     return m ? m.to + offset - m.from : undefined;
   };
-  return { text: out + text.slice(tail), nodes, map };
+  return { text: result, nodes, map };
+}
+
+/** Conservation for arrange: the result is the old text cut into pieces and put back in another order, every piece exactly once. */
+function conserved(before: string, after: string, pieces: ReadonlyArray<{ from: number; to: number; len: number }>, what: string): void {
+  const contiguous = (key: "from" | "to", total: number) => {
+    let at = 0;
+    for (const p of [...pieces].filter((x) => x.len > 0).sort((x, y) => x[key] - y[key])) {
+      if (p[key] !== at) return false;
+      at += p.len;
+    }
+    return at === total;
+  };
+  const same = pieces.every((p) => before.slice(p.from, p.from + p.len) === after.slice(p.to, p.to + p.len));
+  if (!contiguous("from", before.length) || !contiguous("to", after.length) || !same) {
+    throw new ConservationError(`reordering ${what} would not keep the code exactly as it is, only in another order; this is a husk bug, please report it`);
+  }
 }
 
 /** The reordered text, if it still says the same things in the requested order. */

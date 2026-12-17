@@ -122,6 +122,11 @@ export function checkChanges(cfg: HuskConfig, files: Array<{ path: string; origi
       if (present(abs)) out.push(unsafePath(path, "already exists and could not be read", "check the file, or choose another path"));
       continue;
     }
+    // Writing would replace the link with a file, and the file it points to keeps the old code.
+    if (lstatSync(abs).isSymbolicLink()) {
+      out.push(unsafePath(path, "is a link", "nothing was written; make this edit by hand, or leave what this file uses unchanged"));
+      continue;
+    }
     if (!isUtf8(readFileSync(abs))) {
       out.push({
         severity: "error",
@@ -133,6 +138,29 @@ export function checkChanges(cfg: HuskConfig, files: Array<{ path: string; origi
     }
   }
   return out;
+}
+
+/**
+ * Guarded (06 §10): husk edits only its own source files unless told otherwise. A file outside
+ * `include`, or excluded, is one the user told husk to leave out; a rename that reaches it is
+ * refused, or with `--allow-guarded` reported. (`.git`, `node_modules`, the outline directory and
+ * the config are never written, flag or not: see `checkChanges`.)
+ */
+export function guardExcluded(cfg: HuskConfig, files: Array<{ path: string; original: string | null }>, allowGuarded: boolean): Diagnostic[] {
+  const outside = files.filter((f) => f.original !== null && !isSourcePath(cfg, f.path)).map((f) => f.path);
+  if (outside.length === 0) return [];
+  const list = `${outside.slice(0, 5).join(", ")}${outside.length > 5 ? ", …" : ""}`;
+  return [
+    allowGuarded
+      ? { severity: "warning", code: "excluded-file", message: `edited ${outside.length} file(s) that are not husk's source files (see include and exclude), as --allow-guarded allows: ${list}`, file: outside[0]! }
+      : {
+          severity: "error",
+          code: "excluded-file",
+          message: `the refactor would edit ${outside.length} file(s) that are not husk's source files (see include and exclude): ${list}; nothing was written`,
+          file: outside[0]!,
+          fix: "if those files should change too, run `husk apply --allow-guarded`; otherwise leave unchanged what they use",
+        },
+  ];
 }
 
 /**

@@ -134,6 +134,10 @@ export class Workspace {
   private readonly originals = new Map<string, string | null>();
   readonly renames: Array<{ from: string; to: string }> = [];
   readonly anchors = new Anchors();
+  /** Why the edits made now are made, e.g. the apply phase. Recorded with each range written. */
+  reason: string | undefined;
+  /** Ranges of the current texts that edits wrote, with their reason (06 §9.2, §9.3). */
+  private readonly written = new Map<string, Array<{ start: number; end: number; reason: string | undefined }>>();
 
   constructor(opts: WorkspaceOptions) {
     this.root = resolve(opts.root);
@@ -214,8 +218,23 @@ export class Workspace {
   write(rel: string, text: string, map?: (offset: number) => number | undefined): void {
     const before = this.readAbs(this.abs(rel));
     this.put(rel, text);
-    if (map) this.anchors.remap(rel, map);
-    else if (before !== text) this.anchors.remap(rel, () => undefined);
+    if (map) {
+      this.anchors.remap(rel, map);
+      const ranges = (this.written.get(rel) ?? []).flatMap((r) => {
+        const start = map(r.start);
+        const end = map(r.end);
+        return start === undefined || end === undefined ? [] : [{ start, end, reason: r.reason }];
+      });
+      this.written.set(rel, ranges);
+    } else if (before !== text) {
+      this.anchors.remap(rel, () => undefined);
+      this.written.set(rel, [{ start: 0, end: text.length, reason: this.reason }]);
+    }
+  }
+
+  /** The ranges of a file's current text that edits wrote, and why. */
+  writtenIn(rel: string): ReadonlyArray<{ start: number; end: number; reason: string | undefined }> {
+    return this.written.get(rel) ?? [];
   }
 
   private put(rel: string, text: string): void {
@@ -229,7 +248,12 @@ export class Workspace {
 
   edit(rel: string, edits: readonly TextEdit[]): EditMap {
     const r = applyEditsMapped(this.read(rel), edits);
-    if (edits.length > 0) this.write(rel, r.text, r.map.map);
+    if (edits.length > 0) {
+      this.write(rel, r.text, r.map.map);
+      const ranges = this.written.get(rel) ?? [];
+      for (const e of edits) ranges.push({ start: r.map.startOf(e), end: r.map.startOf(e) + e.text.length, reason: this.reason });
+      this.written.set(rel, ranges);
+    }
     return r.map;
   }
 
@@ -257,6 +281,8 @@ export class Workspace {
     this.rootFiles.delete(absFrom);
     this.put(to, text);
     this.anchors.renameFile(from, to);
+    this.written.set(to, this.written.get(from) ?? []);
+    this.written.delete(from);
     this.renames.push({ from, to });
   }
 

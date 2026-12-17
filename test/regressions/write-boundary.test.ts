@@ -152,12 +152,26 @@ describe("F10: files the engine reaches", () => {
     expect(p.everything()).toEqual(before);
   });
 
-  test("an excluded importer inside the project is still updated", async () => {
+  test("an excluded importer inside the project is guarded: refused, or updated with --allow-guarded (N2)", async () => {
     const p = project({ "a.ts": "export function f() {}\n", "a.test.ts": 'import { f } from "./a";\nf();\n', "tsconfig.json": '{ "include": ["*.ts"] }' }, { exclude: ["*.test.ts"] });
     await p.refresh();
     p.edit(rename);
-    expect(errorCodes(await p.apply())).toEqual([]);
+    const before = p.everything();
+    expect(errorCodes(await p.apply())).toEqual(["excluded-file"]);
+    expect(p.everything()).toEqual(before);
+    const r = await p.apply({ allowGuarded: true });
+    expect(errorCodes(r)).toEqual([]);
+    expect(r.diagnostics.map((d) => d.code)).toContain("excluded-file");
     expect(p.read("a.test.ts")).toContain("g();");
+  });
+
+  test("--allow-guarded never allows writing into the outline directory", async () => {
+    const p = project({ "a.ts": "export function f() {}\n", "husk/b.ts": 'import { f } from "../a";\nf();\n', "tsconfig.json": '{ "include": ["**/*.ts"] }' });
+    await p.refresh();
+    p.edit(rename);
+    const before = p.everything({ outlines: true });
+    expect(errorCodes(await p.apply({ allowGuarded: true }))).toContain("unsafe-path");
+    expect(p.everything({ outlines: true })).toEqual(before);
   });
 });
 

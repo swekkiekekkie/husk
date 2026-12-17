@@ -20,7 +20,11 @@ This page explains what husk checks and how to read its warnings.
 - **All or nothing.** Every change is computed in memory first. If a write fails, what was already written is put back. Should that fail too, the message says what is left changed and where husk kept the originals (`*.husk-bak-*`). This doesn't cover a process that is killed while it writes.
 - **Writes stay in the project.** husk refuses to write outside the project root (also through links), into `.git` or `node_modules`, or to a new path that is taken or isn't a source file of the project (`unsafe-path`). Outline files and config come with a repository, so husk doesn't trust the paths in them. [Hooks](configuration.md#hooks) are the exception: they are commands from the repository's config, and husk runs them.
 - **Only UTF-8 is rewritten.** A file in another encoding is never changed. A refactor that would have to change one is refused (`not-utf8`).
-- **A reorder is a permutation.** If putting declarations or members in the new order would merge, swallow or lose any of them, it is refused (`cannot-reorder`).
+- **Only husk's own source files are edited.** A rename that would reach a file outside `include`, or excluded, is refused (`excluded-file`), unless you pass `--allow-guarded`.
+- **Files keep their form.** Line endings (LF or CRLF), a byte order mark and the file's mode stay as they were. A source file that is a link is never replaced by a copy; a refactor that would rewrite one is refused (`unsafe-path`).
+- **Nothing changes under husk's feet.** If a file changes on disk while husk applies, nothing is written (`changed-during-apply`).
+- **The result is checked against your edit.** Before writing, husk outlines the result and compares it with the edited outline: the same declarations and members, in the same order, with the same names, `export` and docs. Code may differ only where a rename or a move had to change it. Anything else is a husk bug, and nothing is written (`closure-mismatch`).
+- **A reorder is a permutation.** If putting declarations or members in the new order would merge, swallow or lose any of them, it is refused (`cannot-reorder`). husk also checks that the result is exactly the old code in another order, and that a doc edit changes only the doc (`unexplained-edit`).
 - **`--dry-run`** shows the exact diff without writing.
 
 ## Name clashes
