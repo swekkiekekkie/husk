@@ -5,12 +5,14 @@
  * report the resulting plan. Nothing is applied. One pipeline, and commands mix freely with
  * hand edits. Outlines are generated first when there are none.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Item, Member, Section } from "../model.ts";
 import { parseOutline } from "../outline/parse.ts";
+import { sectionHash } from "../outline/render.ts";
+import { checkOutlineFiles, newPathProblem } from "../project/boundary.ts";
 import type { HuskConfig } from "../project/config.ts";
-import { readOutlines, runOutline } from "./outline.ts";
+import { readOutlines, replaceOutlineFiles, runOutline } from "./outline.ts";
 import { runPlan, type PlanResult } from "./plan.ts";
 
 export class EditError extends Error {}
@@ -61,9 +63,15 @@ function findSection(doc: Doc, path: string) {
   return s;
 }
 
-function findItem(doc: Doc, path: string, name: string): Located {
+function findItem(doc: Doc, path: string, name: string, member?: string): Located {
   const s = findSection(doc, path);
-  const item = s.section.items.find((i) => i.names.includes(name));
+  let found = s.section.items.filter((i) => i.names.includes(name));
+  if (found.length > 1 && member !== undefined) {
+    const having = found.filter((i) => i.members.some((m) => m.name === member));
+    if (having.length === 1) found = having;
+  }
+  if (found.length > 1) throw new EditError(`${path} declares ${name} more than once, so the name doesn't say which one is meant; edit the outline instead`);
+  const item = found[0];
   if (!item) {
     const names = s.section.items.flatMap((i) => i.names);
     throw new EditError(`${path} has no top-level ${name} in the outline${names.length ? ` (it has: ${names.slice(0, 12).join(", ")})` : ""}`);
@@ -105,14 +113,34 @@ async function ensureOutlines(cfg: HuskConfig): Promise<Map<string, string>> {
 }
 
 async function save(cfg: HuskConfig, doc: Doc): Promise<void> {
-  for (const [f, lines] of doc.files) await writeFile(join(cfg.root, cfg.outlineDir, f), lines.join("\n"));
+  const unsafe = checkOutlineFiles(cfg, doc.files.keys());
+  if (unsafe.length > 0) throw new EditError(unsafe[0]!.message);
+  const before = await readOutlines(cfg);
+  const changed = [...doc.files].map(([f, lines]) => [f, lines.join("\n")] as const).filter(([f, text]) => before.get(f) !== text);
+  await replaceOutlineFiles(cfg, new Map(changed));
+}
+
+/** An edit saved into a stale section can't be applied, and makes refresh keep the section. */
+async function requireFresh(cfg: HuskConfig, section: Section): Promise<void> {
+  if (section.hash === null) return; // a new file
+  const path = section.wasPath ?? section.path;
+  let source: string | undefined;
+  try {
+    source = await readFile(join(cfg.root, path), "utf8");
+  } catch {
+    source = undefined;
+  }
+  if (source === undefined || sectionHash(source, cfg) !== section.hash) {
+    throw new EditError(`the outline of ${path} is out of date; run \`husk outline\` and repeat the command (the outline was not edited)`);
+  }
 }
 
 export async function runRename(cfg: HuskConfig, spec: string, to: string): Promise<PlanResult> {
   if (!IDENT.test(to)) throw new EditError(`"${to}" is not a valid identifier`);
   const t = parseTarget(spec);
   const doc = load(await ensureOutlines(cfg));
-  const loc = findItem(doc, t.path, t.name);
+  const loc = findItem(doc, t.path, t.name, t.member);
+  await requireFresh(cfg, loc.section);
   const lines = doc.files.get(loc.file)!;
   if (t.member === undefined && loc.item.kind === "namespace" && /^\s*(export\s+)?declare\s+(global\b|module\s+["'])/.test(loc.item.text)) {
     throw new EditError(`${t.name} is a \`declare global\` / \`declare module "…"\` augmentation; it has no name that can be renamed`);
@@ -165,6 +193,11 @@ export async function runMove(cfg: HuskConfig, spec: string, toPath: string, opt
   if (t.member) throw new EditError("members cannot be moved; move the whole declaration");
   const names = t.name.split(",").map((n) => n.trim()).filter(Boolean);
   let doc = load(await ensureOutlines(cfg));
+  for (const s of doc.sections) if (s.section.path === t.path || s.section.path === toPath) await requireFresh(cfg, s.section);
+  if (!doc.sections.some((s) => s.section.path === toPath)) {
+    const problem = newPathProblem(cfg, toPath);
+    if (problem) throw new EditError(`husk will not write ${toPath}: it ${problem} (the outline was not edited)`);
+  }
   const blocks: string[][] = [];
   for (const n of names) {
     const loc = findItem(doc, t.path, n);
@@ -192,6 +225,7 @@ export async function runReorder(cfg: HuskConfig, path: string, name: string, wh
   const anchor = where.before ?? where.after;
   if (!anchor || (where.before && where.after)) throw new EditError("give exactly one of --before <name> or --after <name>");
   let doc = load(await ensureOutlines(cfg));
+  await requireFresh(cfg, findSection(doc, path).section);
   const block = cut(doc, findItem(doc, path, name));
   doc = reload(doc);
   const a = findItem(doc, path, anchor);

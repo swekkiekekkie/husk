@@ -207,7 +207,7 @@ async function monkey(r: Repo, src: string, seed: number, nOps: number, baseline
           const to = sec.path.replace(/(\.tsx?)$/, `_m${seed}$1`);
           const outlines = await readOutlines(cfg);
           for (const [f, t] of outlines) {
-            const re = new RegExp(`^// @file ${sec.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (#[0-9a-f]+)$`, "m");
+            const re = new RegExp(`^// @file ${sec.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (#[0-9a-f.]+)$`, "m");
             if (re.test(t)) writeFileSync(join(cfg.root, cfg.outlineDir, f), t.replace(re, `// @file ${to} [was ${sec.path}] $1`));
           }
           done.push(`file ${sec.path} → ${to}`);

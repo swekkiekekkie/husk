@@ -52,7 +52,7 @@ Outline files are named after what they cover:
 Open one. Each source file is a *section*:
 
 ```ts
-// @file src/user.ts #3f9c1a7e
+// @file src/user.ts #3f9c1a7e.91b2c0de
 /** Loads a user by id. Throws if missing. */
 export async function getUser(db: Db, id: string): Promise<User> {…}
 
@@ -71,7 +71,7 @@ The outline is TypeScript syntax with two additions:
 - **`{…}`** marks a stripped body or a long initializer;
 - **`[was …]`** marks a rename.
 
-Imports aren't shown, because husk manages them. The `#3f9c1a7e` after the path lets husk notice when the file changed after the outline was written.
+Imports aren't shown, because husk manages them. The two hashes after the path let husk tell whether the file changed since the outline was written, and whether the section was edited.
 
 ## 4. Edit
 
@@ -95,7 +95,7 @@ export const DEFAULT_PAGE_SIZE = 50;
 **Rename a file**: put `[was <old path>]` in its section header:
 
 ```ts
-// @file src/users/service.ts [was src/user.ts] #3f9c1a7e
+// @file src/users/service.ts [was src/user.ts] #3f9c1a7e.91b2c0de
 ```
 
 **Edit docs**: change the `/** … */` comments.
@@ -170,7 +170,7 @@ After changing code by hand, refresh the outlines with:
 husk outline
 ```
 
-`husk outline` never throws away outline edits you haven't applied yet. Sections with pending edits are kept as they are, and everything else is refreshed. To discard pending edits, use `husk reset`.
+`husk outline` keeps sections with pending edits as they are and refreshes everything else. If the code under an edited section changed, it still keeps the section, and reports a `section-conflict` for you to resolve. To discard pending edits, use `husk reset`.
 
 ## Next steps
 

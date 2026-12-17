@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { EXIT, runOutline, type OutlineResult } from "../commands/outline.ts";
+import { EXIT, OutlineEncodingError, runOutline, type OutlineResult } from "../commands/outline.ts";
 import { runApply } from "../commands/apply.ts";
 import { EditError, runMove, runRename, runReorder } from "../commands/edit.ts";
 import { runInit } from "../commands/init.ts";
@@ -160,7 +160,7 @@ export async function main(argv: string[]): Promise<number> {
         return EXIT.usage;
     }
   } catch (e) {
-    if (e instanceof EditError) {
+    if (e instanceof EditError || e instanceof OutlineEncodingError) {
       process.stderr.write(`error: ${e.message}\n`);
       return EXIT.planErrors;
     }

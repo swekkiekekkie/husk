@@ -1,0 +1,2 @@
+husk/outline.husk:7:1 error duplicate-name: this variable Color in src/a.ts shares its name with another declaration, so husk cannot target it: an edit would land on the other one
+  fix: restore this part of the outline and make the change in the code, or give the declarations different names in the code first

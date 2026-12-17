@@ -116,6 +116,12 @@ function topLevelNames(sf: ts.SourceFile): Set<string> {
   return out;
 }
 
+function declaresName(s: ts.Statement, name: string): boolean {
+  if (ts.isVariableStatement(s)) return s.declarationList.declarations.some((d) => bindingIdentifiers(d.name).some((id) => id.text === name));
+  if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s)) return s.name?.text === name;
+  return ts.isModuleDeclaration(s) && ts.isIdentifier(s.name) && s.name.text === name;
+}
+
 function importLocals(s: ts.ImportDeclaration): Set<string> {
   const out = new Set<string>();
   const c = s.importClause;
@@ -270,12 +276,17 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
   const addRaw = (file: string, e: TextEdit) => raw.set(file, [...(raw.get(file) ?? []), e]);
   const exportAdded = new Set<ts.Statement>();
   const ensureExported = (file: string, st: ts.Statement, name: string, reason: string) => {
-    if (exportAdded.has(st) || hasModifier(st, ts.SyntaxKind.ExportKeyword)) return;
     const sf = sfOf(file);
     if (localExportSpecifiers(sf, name).length > 0) return;
-    exportAdded.add(st);
-    const top = findTopLevel(sf, name);
-    for (const s of top?.statements ?? [st]) addRaw(file, { start: s.getStart(sf), end: s.getStart(sf), text: "export " });
+    // All declarations of the name, not the first one: merged declarations, or a type and a const.
+    // Which of them a use needs is not worth guessing: a wrong guess compiles and fails to load.
+    const declaring = [...new Set([...sf.statements.filter((s) => declaresName(s, name)), st])];
+    const unexported = [...declaring].filter((s) => !exportAdded.has(s) && !hasModifier(s, ts.SyntaxKind.ExportKeyword));
+    if (unexported.length === 0) return;
+    for (const s of unexported) {
+      exportAdded.add(s);
+      addRaw(file, { start: s.getStart(sf), end: s.getStart(sf), text: "export " });
+    }
     result.autoExported.push({ file, name, reason });
   };
 
@@ -357,7 +368,7 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
       for (const n of m.names) {
         if (existing.has(n) && !movedFrom(T).some((o) => o.names.includes(n))) {
           // An existing import of exactly this declaration is fine (it gets removed below).
-          const importsIt = sfOf(T).statements.some((s) => ts.isImportDeclaration(s) && s.importClause && ts.isStringLiteral(s.moduleSpecifier) && resolveSpecifier(ws, T, s.moduleSpecifier.text) === m.req.file && s.getText().includes(n));
+          const importsIt = sfOf(T).statements.some((s) => ts.isImportDeclaration(s) && s.importClause && ts.isStringLiteral(s.moduleSpecifier) && resolveSpecifier(ws, T, s.moduleSpecifier.text) === m.req.file && importLocals(s).has(n));
           if (!importsIt) fail("move-name-conflict", `${T} already has a top-level ${n}; moving ${m.req.label} there would clash`, T, `rename one of them first (e.g. \`${n}2[was ${n}]\`)`);
         }
         if (seen.has(n)) fail("move-name-conflict", `two declarations named ${n} would be moved into ${T}`, T);

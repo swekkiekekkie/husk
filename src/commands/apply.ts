@@ -4,16 +4,17 @@
 import type { Diagnostic } from "../model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";
-import { guardDirty, writeChanges } from "../apply/commit.ts";
+import { guardDirty, guardIndex, writeChanges, WriteFailedError } from "../apply/commit.ts";
 import { residualReferences } from "../apply/residual.ts";
 import { verifyTypes, type VerifyMode } from "../apply/verify.ts";
 import { Workspace } from "../engine/workspace.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
+import { checkChanges, checkOutlineFiles } from "../project/boundary.ts";
 import { runHooks } from "../project/hooks.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { scanSources } from "../project/scan.ts";
 import { unifiedDiff } from "../util/unidiff.ts";
-import { EXIT, runOutline } from "./outline.ts";
+import { EXIT, readOutlines, runOutline } from "./outline.ts";
 import { runPlan } from "./plan.ts";
 
 export interface ApplyOptions {
@@ -74,6 +75,19 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     result.exitCode = EXIT.planErrors;
     return result;
   }
+  const files = [...ws.changes().keys()].map((path) => ({ path, original: ws.original(path) ?? null }));
+  const unsafe = checkChanges(cfg, files);
+  const boundary = [
+    ...unsafe,
+    ...(unsafe.length === 0 ? guardIndex(cfg.root, files.filter((f) => f.original === null).map((f) => f.path)) : []),
+    // apply regenerates the outlines afterwards: find out now whether it can.
+    ...checkOutlineFiles(cfg, (await readOutlines(cfg)).keys()),
+  ];
+  if (boundary.length > 0) {
+    result.diagnostics.push(...boundary);
+    result.exitCode = EXIT.planErrors;
+    return result;
+  }
   result.diff = workspaceDiff(ws);
   result.diagnostics.push(...residualReferences(ws, plan, cfg));
   if (opts.verify || report.structuralRenames) {
@@ -118,13 +132,24 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     result.written = w.written;
     result.renamed = w.renamed;
   } catch (e) {
-    result.diagnostics.push({ severity: "error", code: "write-failed", message: `writing failed, nothing was changed: ${(e as Error).message}` });
+    if (!(e instanceof WriteFailedError)) throw e;
+    result.diagnostics.push({ severity: "error", code: "write-failed", message: e.message });
     result.exitCode = EXIT.planErrors;
     return result;
   }
   // The outlines now describe the new code: regenerate them (all edits are applied).
-  const o = await runOutline(cfg, { force: true });
-  result.diagnostics.push(...o.diagnostics);
+  try {
+    const o = await runOutline(cfg, { force: true });
+    result.diagnostics.push(...o.diagnostics);
+  } catch (e) {
+    result.diagnostics.push({
+      severity: "error",
+      code: "outline-write-failed",
+      message: `the code was changed, but the outlines could not be regenerated: ${(e as Error).message}`,
+      fix: "the edits are applied: fix the cause, then run `husk reset`",
+    });
+    result.exitCode = EXIT.planErrors;
+  }
   result.diagnostics.push(...runHooks(cfg, "postApply", [...new Set([...result.written, ...result.renamed.map((r) => r.to)])].sort()));
   return result;
 }

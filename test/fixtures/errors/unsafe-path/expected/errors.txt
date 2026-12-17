@@ -1,0 +1,2 @@
+husk/outline.husk:8:1 error unsafe-path: husk will not write src/x";boom();".ts: it contains a quote, a backslash or a control character
+  fix: in the `// @file` header, use a path that is free, relative to the project root, and covered by include

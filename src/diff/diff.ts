@@ -34,6 +34,59 @@ function where(loc: Loc | undefined): Partial<Diagnostic> {
   return loc ? { file: loc.file, line: loc.line, col: loc.col } : {};
 }
 
+/**
+ * How much an edited declaration looks like a base one of the same name, best first. It only
+ * matters where a name repeats; picking just by position paired a moved or swapped declaration
+ * with its namesake (F2).
+ */
+const LIKENESS: Array<(b: { kind: string; text: string; doc: string | null }, e: { kind: string; text: string; doc: string | null }) => boolean> = [
+  (b, e) => b.kind === e.kind && b.text === e.text && b.doc === e.doc,
+  (b, e) => b.kind === e.kind && b.text === e.text,
+  (b, e) => b.kind === e.kind,
+  () => true,
+];
+
+const ordinalsOf = new WeakMap<object, Map<unknown, number>>();
+
+/** The position of `x` among the entries of its name: how lookalikes are told apart. */
+function ordinal<T>(list: readonly T[], x: T, name: (t: T) => string | undefined): number {
+  let ordinals = ordinalsOf.get(list);
+  if (!ordinals) {
+    ordinals = new Map();
+    const seen = new Map<string | undefined, number>();
+    for (const t of list) {
+      const n = name(t);
+      ordinals.set(t, seen.get(n) ?? 0);
+      seen.set(n, (seen.get(n) ?? 0) + 1);
+    }
+    ordinalsOf.set(list, ordinals);
+  }
+  return ordinals.get(x) ?? -1;
+}
+
+/** The candidate that looks most like `e`. */
+function mostAlike<T>(cands: T[], of: (t: T) => Parameters<(typeof LIKENESS)[number]>[0], e: Parameters<(typeof LIKENESS)[number]>[1]): T | undefined {
+  if (cands.length < 2) return cands[0];
+  for (const alike of LIKENESS) {
+    const found = cands.find((c) => alike(of(c), e));
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * `key`, or `key#2`, `key#3`, … for the later ones of a repeated key. Reorders use these, and only
+ * work because a reorder never changes the relative order of one key's occurrences.
+ */
+export function occurrenceKeys(keys: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return keys.map((k) => {
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    return n === 1 ? k : `${k}#${n}`;
+  });
+}
+
 function excerpt(text: string): string {
   const one = normalizeWs(text);
   return one.length > 80 ? `${one.slice(0, 80)}…` : one;
@@ -114,7 +167,7 @@ class Differ {
       const old = s.wasPath ?? s.path;
       const b = this.baseByPath.get(old);
       if (!b) {
-        this.error("unknown-file", `${old} is not a source file (anymore)`, s.loc, "run `husk outline` to refresh the outlines, then redo the edit");
+        this.error("unknown-file", `${old} is not a source file (anymore)`, s.loc, "run `husk outline`. If it reports section-conflict, note the edits, delete the section, run `husk outline` again and redo them");
         continue;
       }
       if (b.hash !== s.hash) {
@@ -122,7 +175,7 @@ class Differ {
           "stale-section",
           `${old} changed since it was outlined; edits in this section cannot be applied safely`,
           s.loc,
-          "run `husk outline` (it keeps sections with pending edits and refreshes the rest), then redo your edits in this section",
+          "run `husk outline`: it refreshes the section if it has no edits. If it reports section-conflict instead, note the edits, delete the section, run `husk outline` again and redo them",
         );
         continue;
       }
@@ -166,6 +219,42 @@ class Differ {
     }
   }
 
+  private duplicateName(subject: string, why: string, loc: Loc | undefined): void {
+    this.error(
+      "duplicate-name",
+      `${subject} shares its name with another declaration, ${why}`,
+      loc,
+      "restore this part of the outline and make the change in the code, or give the declarations different names in the code first",
+    );
+  }
+
+  /** Whether another declaration of the file has this name too. */
+  private nameRepeats(b: BaseRef, name: string): boolean {
+    return this.baseByPath.get(b.path)!.items.some((i) => i !== b.item && !isPinned(i) && i.names.includes(name));
+  }
+
+  /**
+   * Ops name their subject and apply finds it by that name, which reaches the first declaration of
+   * the name. (`declare module "x"` isn't found by name at all.) A declaration whose name repeats
+   * never moves, is never renamed and keeps its place among its namesakes, so "first" holds in
+   * every phase.
+   */
+  private canTarget(b: BaseRef, loc: Loc | undefined): boolean {
+    const name = b.item.names[0]!;
+    if (!this.nameRepeats(b, name)) return true;
+    const first = this.baseByPath.get(b.path)!.items.find((i) => !isPinned(i) && i.names.includes(name));
+    const quotedModule = b.item.kind === "namespace" && /\bmodule\s+["']/.test(b.item.shell ?? b.item.text);
+    if (first === b.item && !quotedModule) return true;
+    this.duplicateName(`this ${b.item.kind} ${name} in ${b.path}`, "so husk cannot target it: an edit would land on the other one", loc);
+    return false;
+  }
+
+  /** Whether both are the n-th declaration of their name in their section. */
+  private samePlace(b: BaseRef, e: EdRef): boolean {
+    const name = (i: Item) => (isPinned(i) ? undefined : i.names[0]);
+    return ordinal(this.baseByPath.get(b.path)!.items, b.item, name) === ordinal(e.section.items, e.item, name);
+  }
+
   private claim(b: BaseRef, e: EdRef): boolean {
     const prev = this.claimOf.get(b);
     if (prev) {
@@ -193,7 +282,8 @@ class Differ {
       const all = this.baseByName.get(name) ?? [];
       let target: BaseRef | undefined;
       if (qPath !== undefined) {
-        target = all.find((r) => r.path === qPath);
+        const named = all.filter((r) => r.path === qPath);
+        target = mostAlike(named.filter((r) => !this.claimOf.has(r)), (r) => r.item, e.item) ?? named[0];
         if (!target) {
           this.error("unknown-was", `[was ${ref}]: there is no ${name} in ${qPath}`, e.item.loc, `check the path and name; candidates: ${all.map((r) => `${r.path}:${name}`).join(", ") || "none"}`);
           continue;
@@ -202,6 +292,11 @@ class Differ {
         const same = all.filter((r) => r.path === e.basePath);
         if (same.length === 1) target = same[0];
         else if (all.length === 1) target = all[0];
+        // Several in one file: qualifying can't tell them apart, so the op is refused as duplicate-name.
+        else if (same.length > 1 || (all.length > 1 && all.every((r) => r.path === all[0]!.path))) {
+          const cands = same.length > 1 ? same : all;
+          target = mostAlike(cands.filter((r) => !this.claimOf.has(r)), (r) => r.item, e.item) ?? cands[0];
+        }
         else if (all.length === 0) {
           this.error("unknown-was", `[was ${name}]: no top-level declaration named ${name} exists`, e.item.loc, "use the symbol's name as it is in the source");
           continue;
@@ -219,10 +314,12 @@ class Differ {
     }
 
     // Pass 2: exact claims (same name, same file).
-    for (const e of this.edRefs) {
-      if (this.matchOf.has(e) || e.item.was?.[e.item.names[0]!] !== undefined || e.basePath === null) continue;
-      const b = (this.baseByName.get(e.item.names[0]!) ?? []).find((r) => r.path === e.basePath && !this.claimOf.has(r));
-      if (b) this.claim(b, e);
+    for (const [rank, alike] of [LIKENESS[0]!, ...LIKENESS].entries()) {
+      for (const e of this.edRefs) {
+        if (this.matchOf.has(e) || e.item.was?.[e.item.names[0]!] !== undefined || e.basePath === null) continue;
+        const b = (this.baseByName.get(e.item.names[0]!) ?? []).find((r) => r.path === e.basePath && !this.claimOf.has(r) && alike(r.item, e.item) && (rank > 0 || this.samePlace(r, e)));
+        if (b) this.claim(b, e);
+      }
     }
 
     // Pass 3: move claims (same name, unique among unclaimed declarations).
@@ -231,6 +328,7 @@ class Differ {
       const name = e.item.names[0]!;
       const cands = (this.baseByName.get(name) ?? []).filter((r) => !this.claimOf.has(r));
       if (cands.length === 1) this.claim(cands[0]!, e);
+      else if (cands.length > 1 && cands.every((r) => r.path === cands[0]!.path)) this.claim(mostAlike(cands, (r) => r.item, e.item)!, e);
       else if (cands.length > 1) {
         this.error(
           "ambiguous-move",
@@ -330,14 +428,27 @@ class Differ {
         ok = false;
         return;
       }
+      if (this.nameRepeats(b, old)) {
+        this.duplicateName(`${old} in ${path}`, "so husk cannot rename just one of them", ei.loc);
+        ok = false;
+        return;
+      }
       this.ops.push({ op: "rename", file: path, name: old, to: now });
     });
     if (!ok) return;
 
     // Move.
-    if (e.basePath !== path) this.ops.push({ op: "move", file: path, name: display, to: e.section.path });
+    if (e.basePath !== path) {
+      const repeated = bi.names.find((n) => this.nameRepeats(b, n));
+      if (repeated !== undefined) {
+        this.duplicateName(`${repeated} in ${path}`, "so husk cannot move just one of them and rewire its importers", ei.loc);
+        return;
+      }
+      this.ops.push({ op: "move", file: path, name: display, to: e.section.path });
+    }
 
     // Export.
+    const opsBefore = this.ops.length;
     if (bi.exported !== ei.exported) this.ops.push({ op: "setExport", file: path, name: display, from: bi.exported, to: ei.exported });
 
     // Parameters (top-level function-likes), reconciled with `@param` tags (consistency service).
@@ -359,6 +470,8 @@ class Differ {
     const baseText = bi.shell ?? bi.text;
     const edText = ei.shell ?? ei.text;
     const d = firstDifference(baseText, edText, path, renames, { ignoreExport: true });
+    // Everything pushed since `opsBefore` finds this declaration by name.
+    if (!d && this.ops.length > opsBefore && !this.canTarget(b, ei.loc)) return;
     if (d) {
       this.error(
         "unsupported-edit",
@@ -448,7 +561,8 @@ class Differ {
     const ei = e.item;
     const owner = bi.names[0]!;
     const path = b.path;
-    const errorsBefore = this.diagnostics.length;
+    const errorCount = () => this.diagnostics.filter((d) => d.severity === "error").length; // notes don't end the comparison
+    const errorsBefore = errorCount();
     const kindGroup = (k: Member["kind"]) => (k === "getter" || k === "setter" ? k : k);
     const key = (m: Member) => `${m.static ? "static " : ""}${kindGroup(m.kind)} ${m.name}`;
 
@@ -482,10 +596,12 @@ class Differ {
       }
       take(bm, em);
     }
-    for (const em of ei.members) {
-      if (matched.has(em) || em.was !== undefined || em.name === "") continue;
-      const bm = bi.members.find((m) => !claimed.has(m) && key(m) === key(em));
-      if (bm) take(bm, em);
+    for (const [rank, alike] of [LIKENESS[0]!, ...LIKENESS].entries()) {
+      for (const em of ei.members) {
+        if (matched.has(em) || em.was !== undefined || em.name === "") continue;
+        const bm = bi.members.find((m) => !claimed.has(m) && key(m) === key(em) && alike(m, em) && (rank > 0 || ordinal(bi.members, m, key) === ordinal(ei.members, em, key)));
+        if (bm) take(bm, em);
+      }
     }
     for (const em of ei.members) {
       if (matched.has(em)) continue;
@@ -507,7 +623,7 @@ class Differ {
         );
       }
     }
-    if (this.diagnostics.length > errorsBefore) return false;
+    if (errorCount() > errorsBefore) return false;
 
     // Pairs: renames (deduplicated for getter/setter pairs), docs, params, text.
     const renamed = new Map<string, string>(); // "static name" → new name
@@ -534,18 +650,28 @@ class Differ {
         this.error("inconsistent-intent", `only one accessor of ${owner}.${bm.name} was renamed to ${to}`, em.loc, `rename the ${bm.kind} as well: \`${to}[was ${bm.name}]\``);
       }
     }
-    if (this.diagnostics.length > errorsBefore) return false;
+    if (errorCount() > errorsBefore) return false;
 
     for (const [bm, em] of claimed) {
       const display = `${owner}.${bm.name || bm.kind}`;
       const ctx = { file: path, owner, member: bm.name, static: bm.static };
       const edParams = this.reconcileParamDocs(bm.doc, em.doc, bm.params, em.params, em.loc, display);
       if (!edParams) continue;
-      this.compareParams(bm.params, edParams, ctx, local, em.loc, display);
+      const opsBefore = this.ops.length;
+      if (!this.compareParams(bm.params, edParams, ctx, local, em.loc, display) || this.ops.length === opsBefore) continue;
+      // Apply numbers signatures over every function-like member of the name: only the first can be reached.
+      const first = bi.members.find((m) => m.name === bm.name && m.static === bm.static && m.kind !== "property");
+      if (first !== bm) this.duplicateName(`this ${bm.kind} ${display}`, "so husk cannot rename its parameters: the edit would land on the other one", em.loc);
     }
-    if (this.diagnostics.length > errorsBefore) return false;
+    if (errorCount() > errorsBefore) return false;
     for (const [bm, em] of claimed) {
       if (normDoc(bm.doc) !== normDoc(em.doc, mergeRenames(this.global, local))) {
+        // Docs are written after members are reordered: the first of the name in the final order is the one reached.
+        const first = ei.members.map((m) => matched.get(m)!).find((m) => m.name === bm.name && m.static === bm.static);
+        if (first !== bm) {
+          this.duplicateName(`this ${bm.kind} ${owner}.${bm.name || bm.kind}`, "so husk cannot write its doc: it would land on the other one (a getter and setter share one doc, on whichever comes first)", em.loc);
+          continue;
+        }
         this.ops.push({ op: "doc", file: path, name: owner, member: bm.name || bm.kind, static: bm.static, doc: em.doc });
       }
     }
@@ -559,15 +685,25 @@ class Differ {
         );
       }
     }
-    if (this.diagnostics.length > errorsBefore) return false;
+    if (errorCount() > errorsBefore) return false;
 
     // Order (final names).
     const finalName = (bm: Member) => {
       const em = claimed.get(bm)!;
       return memberKey(em);
     };
-    const baseOrder = bi.members.map(finalName);
-    const editedOrder = ei.members.map(memberKey);
+    const baseOrder = occurrenceKeys(bi.members.map(finalName));
+    const lastAt = new Map<string, number>();
+    for (const em of ei.members) {
+      const k = memberKey(em);
+      const at = bi.members.indexOf(matched.get(em)!);
+      if (at < (lastAt.get(k) ?? -1)) {
+        this.duplicateName(`${owner}.${em.name || em.kind}`, "so husk cannot change their relative order", em.loc);
+        return false;
+      }
+      lastAt.set(k, at);
+    }
+    const editedOrder = occurrenceKeys(ei.members.map(memberKey));
     if (baseOrder.join("\n") !== editedOrder.join("\n")) {
       this.ops.push({ op: "reorderMembers", file: e.section.path, owner: ei.names[0]!, order: editedOrder });
     }
@@ -612,31 +748,61 @@ class Differ {
     return isPinned(i) ? stmtKey(pinnedIndex) : i.names[0]!;
   }
 
+  private keepsOrderOfNamesakes(section: Section, basePath: string): boolean {
+    const baseItems = this.baseByPath.get(basePath)!.items;
+    const lastAt = new Map<string, number>();
+    for (const item of section.items) {
+      const ref = this.matchByItem.get(item);
+      if (!ref || ref.path !== basePath) continue;
+      const at = baseItems.indexOf(ref.item);
+      for (const name of ref.item.names) {
+        if (at < (lastAt.get(name) ?? -1)) {
+          this.duplicateName(`${name} in ${basePath}`, "so husk cannot change their relative order", item.loc);
+          return false;
+        }
+        lastAt.set(name, at);
+      }
+    }
+    return true;
+  }
+
   /** Emit `reorder` where the final order differs from what moves alone would produce. */
   private arrangement(): void {
     for (const section of this.editedSections) {
       const basePath = this.basePathOf.get(section) ?? null;
+      if (basePath !== null && !this.keepsOrderOfNamesakes(section, basePath)) continue;
       let p = 0;
-      const final = section.items.map((i) => this.itemKey(i, isPinned(i) ? p++ : -1));
+      const final = occurrenceKeys(section.items.map((i) => this.itemKey(i, isPinned(i) ? p++ : -1)));
       // Implied order: the base items that stay (in base order, final names), then moved-in items in outline order.
       const implied: string[] = [];
+      // The same two lists by identity: namesakes that trade places have equal names.
+      const impliedItems: Array<Item | string> = [];
+      let r = 0;
+      const finalItems = section.items.map((i) => (isPinned(i) ? stmtKey(r++) : i));
       if (basePath !== null) {
         let q = 0;
         for (const item of this.baseByPath.get(basePath)!.items) {
           if (isPinned(item)) {
+            impliedItems.push(stmtKey(q));
             implied.push(stmtKey(q++));
             continue;
           }
           const e = this.claimOf.get(this.baseRefOf.get(item)!);
-          if (e && e.section === section) implied.push(e.item.names[0]!);
+          if (e && e.section === section) {
+            implied.push(e.item.names[0]!);
+            impliedItems.push(e.item);
+          }
         }
       }
       for (const item of section.items) {
         if (isPinned(item)) continue;
         const ref = this.matchByItem.get(item);
-        if (ref && ref.path !== basePath) implied.push(item.names[0]!);
+        if (ref && ref.path !== basePath) {
+          implied.push(item.names[0]!);
+          impliedItems.push(item);
+        }
       }
-      if (final.join("\n") !== implied.join("\n")) this.ops.push({ op: "reorder", file: section.path, order: final });
+      if (final.join("\n") !== occurrenceKeys(implied).join("\n") || finalItems.some((x, i) => x !== impliedItems[i])) this.ops.push({ op: "reorder", file: section.path, order: final });
     }
   }
 }

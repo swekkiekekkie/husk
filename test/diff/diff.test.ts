@@ -180,7 +180,7 @@ describe("moves and reorders", () => {
   test("same name in two files: moving one needs no qualifier, unless both move", () => {
     const files = { "a.ts": "export function foo() {}\n", "b.ts": "export function foo() {}\n", "c.ts": "export const x = 1;\n" };
     const s = setup(files);
-    const one = s.plan(chain((t) => t.replace(/(\/\/ @file a\.ts #[0-9a-f]+\n)export function foo\(\) \{\}\n/, "$1"), sub("export const x = 1;", "export const x = 1;\nexport function foo() {}")));
+    const one = s.plan(chain((t) => t.replace(/(\/\/ @file a\.ts #[0-9a-f.]+\n)export function foo\(\) \{\}\n/, "$1"), sub("export const x = 1;", "export const x = 1;\nexport function foo() {}")));
     expect(one).toMatchObject({ ops: ["move a.ts:foo → c.ts"], errors: [] });
 
     const both = s.plan((t) => t.replace(/export function foo\(\) \{\}\n/g, "").replace("export const x = 1;", "export const x = 1;\nexport function foo() {}\nexport function bar[was b.ts:foo]() {}"));
@@ -205,7 +205,7 @@ describe("files", () => {
     expect(s.plan((t) => t.replace(/(\/\/ @file src\/util\.ts #)[0-9a-f]+/, "$100000000")).errors).toEqual(["stale-section"]);
     expect(s.plan(sub("// @file src/util.ts", "// @file src/user.ts [was src/util.ts]")).errors).toContain("duplicate-section");
     expect(s.plan((t) => `${t}\n// @file src/util.ts\n`).errors).toContain("duplicate-section");
-    expect(s.plan((t) => t.replace(/\/\/ @file src\/util\.ts #[0-9a-f]+/, "// @file src/util.ts")).errors).toEqual(["new-file-exists"]);
+    expect(s.plan((t) => t.replace(/\/\/ @file src\/util\.ts #[0-9a-f.]+/, "// @file src/util.ts")).errors).toEqual(["new-file-exists"]);
   });
 
   test("re-exports are read-only", () => {
@@ -345,7 +345,7 @@ describe("properties", () => {
       fc.property(fc.shuffledSubarray(names, { minLength: 8, maxLength: 8 }), fc.integer({ min: 0, max: 8 }), (order, cut) => {
         const body = (n: string) => `export function ${n}(x: number): number {…}`;
         const r = s.plan((t) => {
-          const headers = [...t.matchAll(/\/\/ @file \S+ #[0-9a-f]+/g)].map((m) => m[0]);
+          const headers = [...t.matchAll(/\/\/ @file \S+ #[0-9a-f.]+/g)].map((m) => m[0]);
           return `${headers[0]}\n${order.slice(0, cut).map(body).join("\n")}\n\n${headers[1]}\n${order.slice(cut).map(body).join("\n")}\n`;
         });
         expect(r.errors).toEqual([]);

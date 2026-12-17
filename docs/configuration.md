@@ -27,7 +27,7 @@ husk reads `husk.config.json` from the project root: the nearest directory, upwa
 
 | | `"mode": "committed"` (default) | `"mode": "ephemeral"` |
 |---|---|---|
-| Outline directory | `husk/`, tracked by git | `.husk/`, git-ignored |
+| Outline directory (`outlineDir`) | `husk/`, tracked by git | `.husk/`, git-ignored |
 | Kept fresh by | `husk outline --check` in CI or a pre-commit hook | regenerating when you need them (`husk outline`) |
 | Good for | outlines as browsable documentation of the code's structure; agents can read them without running anything | keeping the repository free of generated files |
 
@@ -54,8 +54,10 @@ How sections are grouped into outline files. It's purely about convenience: husk
 | Option | Default | |
 |---|---|---|
 | `include` | all `.ts .tsx .mts .cts .js .jsx .mjs .cjs` files | Globs, relative to the root. |
-| `exclude` | `[]` | Extra globs to skip. `node_modules`, `dist`, `build`, `coverage`, `.git`, `*.d.ts` and the outline directory are always skipped. |
+| `exclude` | `[]` | Extra globs to skip. `node_modules`, `dist`, `build`, `coverage`, `.git`, `*.d.ts` and the outline directory are always skipped. New files must match `include` and not `exclude`. |
 | `tsconfig` | `"tsconfig.json"` | Used for module resolution, path aliases, JSX and compiler options. If it's missing, sensible defaults apply. |
+
+`outlineDir` must be a directory of its own inside the project: not the root, not in `.git` or `node_modules`, and without links inside it.
 
 ## Outline detail
 
@@ -64,7 +66,7 @@ How sections are grouped into outline files. It's purely about convenience: husk
 | `maxInitChars` | `60` | Initializers longer than this, or spanning several lines, are shown by shape: `{…}`, `[…]`, `call(…)`, `…`. |
 | `maxStmtChars` | `80` | Top-level statements longer than this are summarized. |
 
-Changing these makes existing outlines stale, so regenerate them with `husk outline`.
+Changing these makes existing outlines stale, so regenerate them with `husk outline`. Sections with unapplied edits become conflicts, so apply those first.
 
 ## Pinned files
 
@@ -105,7 +107,8 @@ Shell commands that husk runs after it changes files. Each hook is a command, or
 | `postApply` | `husk apply` has written its changes and regenerated the outlines |
 | `postOutline` | outline files were written or removed (`husk outline`, `husk reset`, or by `husk apply`) |
 
-- `{files}` in a command is replaced by the changed files, shell-quoted; they're also in `HUSK_FILES`, one per line.
+- `{files}` in a command is replaced by the changed files, shell-quoted; they're also in `HUSK_FILES`, one per line. Don't put quotes around `{files}`: that undoes husk's quoting. If a file name contains shell syntax (quotes, `;`, `&`, `|`, `<`, `>`, `$(`, `${`), a hook that uses `{files}` is skipped with a `hook-failed` warning; use `HUSK_FILES` for those.
+- Hooks run commands from the repository's config. Don't run husk on a repository you don't trust without reading them.
 - Hooks don't run for `--dry-run` or `--check`.
 - A failing hook is reported as a `hook-failed` warning.
 

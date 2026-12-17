@@ -22,16 +22,35 @@ Known gaps:
 - **File-level doc comments** (a module overview at the top of a file, before the imports) don't appear in outlines yet.
 - **husk uses its own TypeScript (6.0)** to parse and analyse code. Syntax newer than that isn't supported yet.
 
+## Known bugs
+
+husk doesn't detect these yet, so check the diff for them:
+
+- **Name capture on moves.** Moved code can bind to a different thing of the same name in its new file (a local `class URL` in place of the global), and a moved declaration can capture uses in its target. `--verify` doesn't catch either when the types fit.
+- **Relative `import("./x")`** inside moved code isn't rewritten, and can load another module.
+- **Moving `const a = 1, b = 2`** rewires importers of the first name only. Use `--verify`.
+- **Moving code that uses its file's default export** can write an invalid import. Use `--verify`.
+- **Solution-style tsconfigs** (`references`) hide importers that use path aliases.
+- **Reordering enum members** without explicit values changes their values.
+- **Directives** such as `"use client"` can be reordered below code, where they stop working.
+- **File mode, links and CRLF:** a rewritten file loses its executable bit, a linked source file is replaced by a regular one, and inserted lines use LF.
+- **Comments inside import and export lists** that husk rewrites are dropped.
+- **Some outline edits go unnoticed:** whitespace inside strings and doc comments, and text in some templates and regexes. Refreshing can revert them.
+- **A moved declaration can return to its section** when you deleted that whole section and run `husk outline`.
+- **A doc added to a declaration that shares its line** with the previous one doesn't attach to it.
+- **Parameters that trade names** (`f(a, b)` to `f(b, a)`) are read as two renames.
+- **A file path with a space,** or a verbatim line starting with `// @file`, fails `husk outline` for the whole project.
+
 ## FAQ
 
 **Does husk reformat my code?**
-No. Moved code is copied byte for byte, and only the lines that must change are touched: renamed identifiers, rewired imports. If you use a formatter, running it after `husk apply` is harmless but usually unnecessary.
+No. Moved code is copied as written, and only the lines that must change are touched: renamed identifiers, rewired imports. If you use a formatter, running it after `husk apply` is harmless but usually unnecessary.
 
 **Should I commit the outlines?**
 Your choice. See [committed or ephemeral outlines](configuration.md#committed-or-ephemeral-outlines). Committed outlines are a handy, always-current overview of your codebase, and agents can read them without running anything.
 
 **Can I edit outlines and code at the same time?**
-Edit the code, then run `husk outline`. Sections you've already edited are kept; the others are refreshed. If you changed a file whose section you had also edited, that section is stale, and you'll need to redo those edits after refreshing.
+Edit the code, then run `husk outline`. Sections you've already edited are kept; the others are refreshed. If you changed a file whose section you had also edited, husk keeps that section and reports a `section-conflict`, and you'll need to redo those edits in a fresh one.
 
 **What happens to my outline edits after `apply`?**
 They're applied, and the outlines are regenerated to describe the new code. The `[was …]` markers disappear because their job is done.

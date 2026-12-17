@@ -5,12 +5,15 @@
  * refreshed. That is what makes "stale section → run `husk outline` → redo the edit there"
  * workable while other sections hold pending edits.
  */
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { constants } from "node:fs";
+import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Diagnostic, Section } from "../model.ts";
 import { sectionsEquivalent } from "../model-compare.ts";
 import { parseOutline } from "../outline/parse.ts";
-import { joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
+import { bodyHash, joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
+import { checkOutlineFiles, present } from "../project/boundary.ts";
 import { buildBase, type BaseSection } from "../project/base.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { runHooks } from "../project/hooks.ts";
@@ -44,9 +47,21 @@ export function outlineFiles(cfg: HuskConfig, entries: LayoutEntry[]): Map<strin
   return files;
 }
 
-export async function readOutlines(cfg: HuskConfig): Promise<Map<string, string>> {
+export class OutlineEncodingError extends Error {}
+
+/**
+ * All outline files. `lossy` is only for callers that are about to discard them: decoding bad
+ * bytes anywhere else would carry the damage into the code or into a kept section.
+ */
+export async function readOutlines(cfg: HuskConfig, opts: { lossy?: boolean } = {}): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const f of await scanOutlines(cfg)) out.set(f, await readFile(join(cfg.root, cfg.outlineDir, f), "utf8"));
+  for (const f of await scanOutlines(cfg)) {
+    const bytes = await readFile(join(cfg.root, cfg.outlineDir, f));
+    if (!opts.lossy && !isUtf8(bytes)) {
+      throw new OutlineEncodingError(`${cfg.outlineDir}/${f} is not valid UTF-8; save it as UTF-8, or run \`husk reset\` to discard all outline edits`);
+    }
+    out.set(f, bytes.toString("utf8"));
+  }
   return out;
 }
 
@@ -54,6 +69,8 @@ interface PendingSection {
   outlineFile: string;
   section: Section;
   raw: string;
+  /** Why these edits can't be applied as they are, if they can't. */
+  conflict?: string;
 }
 
 /** Sections in the existing outlines that differ from what the current sources would produce. */
@@ -76,17 +93,32 @@ export function findPendingEdits(
       continue;
     }
     parsed.sections.forEach((s, i) => {
-      if (isPending(s, byPath.get(s.wasPath ?? s.path))) pending.push({ outlineFile, section: s, raw: parsed.raw[i]! });
+      const raw = parsed.raw[i]!;
+      const state = sectionState(s, raw, byPath.get(s.wasPath ?? s.path));
+      if (state !== "untouched") pending.push({ outlineFile, section: s, raw, ...(state === "pending" ? {} : state) });
     });
   }
   return { pending, broken, diagnostics };
 }
 
-function isPending(s: Section, b: BaseSection | undefined): boolean {
-  if (s.hash === null || s.wasPath) return true; // new file / file rename
-  if (!b) return false; // source deleted since outlining: nothing to keep
-  if (s.hash !== b.hash) return false; // stale: the source changed; edits here could not be applied anyway
-  return !sectionsEquivalent(s, b);
+/**
+ * The refresh table (design 06 §6.2). "untouched" is the only state that gets regenerated.
+ *
+ *                              body untouched    body edited
+ *   source unchanged           regenerate        keep
+ *   source or options changed  regenerate        keep, conflict
+ *   source gone                remove            keep, conflict
+ */
+function sectionState(s: Section, raw: string, b: BaseSection | undefined): "untouched" | "pending" | { conflict: string } {
+  if (s.hash === null) return b ? { conflict: "has edits for a new file, and that file exists by now" } : "pending";
+  if (b && s.hash === b.hash) return s.wasPath || !sectionsEquivalent(s, b) ? "pending" : "untouched";
+
+  const now = bodyHash(raw);
+  // As husk printed it, or already exactly what it would print now. v1 sections only have the latter.
+  if (!s.wasPath && (s.bodyHash === now || (b !== undefined && bodyHash(b.printed) === now))) return "untouched";
+  const cause = b ? "its source or the outline options changed" : "its source file is gone or no longer included";
+  if (!s.bodyHash && !s.wasPath) return { conflict: `was written by husk 0.1.0, so husk cannot tell whether it has edits, and ${cause}` };
+  return { conflict: `has edits, and ${cause}` };
 }
 
 export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Promise<OutlineResult> {
@@ -98,7 +130,7 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
     result.exitCode = EXIT.planErrors;
     return result;
   }
-  const existing = await readOutlines(cfg);
+  const existing = await readOutlines(cfg, { lossy: !!opts.force });
 
   if (opts.check) {
     const desired = outlineFiles(cfg, base.sections.map((s) => ({ path: s.path, text: s.printed })));
@@ -126,33 +158,113 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
   }
 
   // Pending sections stand in for the base sections they edit.
-  const replaced = new Set(pending.map((p) => p.section.wasPath ?? p.section.path));
+  // A renamed section stands in for both paths: the new one may exist already (renamed by hand).
+  const replaced = new Set(pending.flatMap((p) => [p.section.wasPath ?? p.section.path, p.section.path]));
+  const placed = new Set<string>();
+  for (const { section, outlineFile } of pending) {
+    if (placed.has(section.path)) {
+      // Laid out, they would share a file, and the next refresh could read neither.
+      result.diagnostics.push({
+        severity: "error",
+        code: "duplicate-section",
+        message: `more than one edited outline section for ${section.path}; nothing was written`,
+        file: outlineFile,
+        fix: `merge them into one \`// @file ${section.path}\` section`,
+      });
+      result.exitCode = EXIT.planErrors;
+      return result;
+    }
+    placed.add(section.path);
+  }
   const entries: LayoutEntry[] = [
     ...base.sections.filter((s) => !replaced.has(s.path)).map((s) => ({ path: s.path, text: s.printed })),
     ...pending.map((p) => ({ path: p.section.path, text: p.raw })),
   ];
-  result.kept = pending.map((p) => `${p.outlineFile}: ${p.section.path}`);
   const desired = outlineFiles(cfg, entries);
+  const unsafe = checkOutlineFiles(cfg, new Set([...desired.keys(), ...existing.keys()]));
+  if (unsafe.length > 0) {
+    result.diagnostics.push(...unsafe);
+    result.exitCode = EXIT.planErrors;
+    return result;
+  }
+  result.kept = pending.map((p) => `${p.outlineFile}: ${p.section.path}`);
+  for (const { outlineFile, section, conflict } of pending) {
+    if (conflict === undefined) continue;
+    result.diagnostics.push({
+      severity: "warning",
+      code: "section-conflict",
+      message: `the outline section of ${section.path} ${conflict}; it was kept as it is, and cannot be applied`,
+      file: outlineFile,
+      fix: "note the edits, delete that section from the outline, run `husk outline`, then redo them in the fresh section. With no edits worth keeping anywhere, `husk reset` regenerates every section at once",
+    });
+  }
+
+  const changed = new Map<string, string>();
+  for (const [f, content] of desired) {
+    if (existing.get(f) === content) result.unchanged.push(f);
+    else changed.set(f, content);
+  }
+  await replaceOutlineFiles(cfg, changed);
+  result.written.push(...changed.keys());
 
   const outRoot = join(cfg.root, cfg.outlineDir);
-  for (const [f, content] of desired) {
-    if (existing.get(f) === content) {
-      result.unchanged.push(f);
-      continue;
-    }
-    const abs = join(outRoot, f);
-    await mkdir(dirname(abs), { recursive: true });
-    await writeFile(abs, content);
-    result.written.push(f);
-  }
+  const fileId = async (f: string) => {
+    const st = await lstat(join(outRoot, f));
+    return `${st.dev}:${st.ino}`;
+  };
+  const kept = new Set(await Promise.all([...desired.keys()].map(fileId)));
   for (const f of existing.keys()) {
-    if (!desired.has(f)) {
-      await rm(join(outRoot, f));
-      result.removed.push(f);
-    }
+    if (desired.has(f)) continue;
+    // On a case-insensitive file system this can be a file that was just written.
+    if (kept.has(await fileId(f))) continue;
+    await rm(join(outRoot, f));
+    result.removed.push(f);
   }
   if (opts.hooks !== false && (result.written.length > 0 || result.removed.length > 0)) {
     result.diagnostics.push(...runHooks(cfg, "postOutline", result.written.map((f) => `${cfg.outlineDir}/${f}`)));
   }
   return result;
+}
+
+/**
+ * Write outline files whole, all of them or none: refresh can carry a pending section from one
+ * file into another, and that text exists nowhere else.
+ */
+export async function replaceOutlineFiles(cfg: HuskConfig, files: Map<string, string>): Promise<void> {
+  const writes: Array<{ tmp: string; target: string; backup?: string; installed?: boolean }> = [];
+  try {
+    let n = 0;
+    for (const [f, content] of files) {
+      const target = join(cfg.root, cfg.outlineDir, f);
+      await mkdir(dirname(target), { recursive: true });
+      // Short names: the target's own may be as long as the file system allows.
+      const scratch = join(dirname(target), `.husk-${process.pid}-${n++}`);
+      const w: (typeof writes)[number] = { tmp: `${scratch}.tmp`, target };
+      writes.push(w);
+      await writeFile(w.tmp, content, { flag: "wx" });
+      if (present(target)) {
+        await chmod(w.tmp, (await stat(target)).mode);
+        await copyFile(target, `${scratch}.bak`, constants.COPYFILE_EXCL);
+        w.backup = `${scratch}.bak`;
+      }
+    }
+    for (const w of writes) {
+      await rename(w.tmp, w.target);
+      w.installed = true;
+    }
+  } catch (e) {
+    let restored = true;
+    for (const w of writes.filter((x) => x.installed).reverse()) {
+      try {
+        if (w.backup) await rename(w.backup, w.target);
+        else await rm(w.target);
+      } catch {
+        restored = false;
+      }
+    }
+    if (!restored) throw new Error(`${(e as Error).message}; the previous outline files were kept as .husk-${process.pid}-*.bak`);
+    await Promise.allSettled(writes.flatMap((w) => [rm(w.tmp, { force: true }), ...(w.backup ? [rm(w.backup, { force: true })] : [])]));
+    throw e;
+  }
+  await Promise.allSettled(writes.flatMap((w) => (w.backup ? [rm(w.backup, { force: true })] : [])));
 }

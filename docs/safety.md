@@ -1,6 +1,6 @@
 # Safety
 
-A refactoring tool that's right 99% of the time is a tool you have to double-check 100% of the time. husk is designed so that a refactor is either **correct** or **refused with an explanation**. Nothing is guessed, and nothing that could change your program's behaviour happens silently.
+A refactoring tool that's right 99% of the time is a tool you have to double-check 100% of the time. husk is designed never to lose code, never to do something other than your edit, to refuse what it knows is unsafe, and to list what it can't know. It doesn't fully get there yet: read [known bugs](limitations.md#known-bugs), and review the diff.
 
 This page explains what husk checks and how to read its warnings.
 
@@ -17,7 +17,10 @@ This page explains what husk checks and how to read its warnings.
 - **Edits are explicit.** A renamed declaration needs a `[was]` marker. A declaration missing from the outline is an error, never a deletion. An edit husk can't apply exactly (a changed type, a filled-in body) is refused.
 - **Outlines must be current.** If a file changed after its outline was generated, edits in that section are refused (`stale-section`).
 - **Your work in progress is protected.** `husk apply` refuses to modify files with uncommitted changes (`dirty-tree`), so every refactor is a single diff you can review or revert. `--force` overrides this.
-- **All or nothing.** Every change is computed in memory first, then all files are written in one step. If writing fails partway, nothing is changed.
+- **All or nothing.** Every change is computed in memory first. If a write fails, what was already written is put back. Should that fail too, the message says what is left changed and where husk kept the originals (`*.husk-bak-*`). This doesn't cover a process that is killed while it writes.
+- **Writes stay in the project.** husk refuses to write outside the project root (also through links), into `.git` or `node_modules`, or to a new path that is taken or isn't a source file of the project (`unsafe-path`). Outline files and config come with a repository, so husk doesn't trust the paths in them. [Hooks](configuration.md#hooks) are the exception: they are commands from the repository's config, and husk runs them.
+- **Only UTF-8 is rewritten.** A file in another encoding is never changed. A refactor that would have to change one is refused (`not-utf8`).
+- **A reorder is a permutation.** If putting declarations or members in the new order would merge, swallow or lose any of them, it is refused (`cannot-reorder`).
 - **`--dry-run`** shows the exact diff without writing.
 
 ## Name clashes

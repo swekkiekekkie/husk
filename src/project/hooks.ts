@@ -4,7 +4,9 @@
  *
  *   "hooks": { "postApply": "typedoc", "postOutline": ["…", "…"] }
  *
- * `{files}` in a command is replaced by the changed files (shell-quoted, space-separated); they
+ * `{files}` in a command is replaced by the changed files (shell-quoted, space-separated), unless
+ * a name contains shell syntax: the repository chooses both the names and where the placeholder
+ * sits (inside quotes, the quoting is undone; cmd.exe ignores it), so then the hook is skipped. They
  * are also available as HUSK_FILES (newline-separated). Output goes to stderr so `--json` output
  * on stdout stays clean. A failing hook is reported as a warning: husk's own work is already done.
  */
@@ -14,11 +16,23 @@ import type { HuskConfig } from "./config.ts";
 
 export type HookName = "postApply" | "postOutline";
 
+const SHELL_SYNTAX = /["'`;&|<>\n\r]|\$[({]/;
+
 const quote = (s: string) => (/^[\w./@+-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
 
 export function runHooks(cfg: HuskConfig, hook: HookName, files: string[]): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const command of cfg.hooks[hook]) {
+    const unsafe = command.includes("{files}") ? files.find((f) => SHELL_SYNTAX.test(f)) : undefined;
+    if (unsafe !== undefined) {
+      out.push({
+        severity: "warning",
+        code: "hook-failed",
+        message: `the ${hook} hook \`${command}\` was not run: ${JSON.stringify(unsafe)} contains shell syntax, so husk will not put it on a command line; husk's own changes were made`,
+        fix: "run it by hand, or have the hook read HUSK_FILES (one path per line) in place of `{files}`",
+      });
+      continue;
+    }
     const cmd = command.replace(/\{files\}/g, files.map(quote).join(" "));
     const r = spawnSync(cmd, {
       shell: true,

@@ -18,7 +18,7 @@ husk is written in TypeScript and runs directly on Node.js 22+ (type stripping),
 
 ```sh
 pnpm install
-pnpm test            # the full suite (~650 tests, a few seconds)
+pnpm test            # the full suite (~900 tests, under two minutes)
 pnpm typecheck
 pnpm husk -- plan    # run the CLI from source
 ```
@@ -32,6 +32,7 @@ pnpm husk -- plan    # run the CLI from source
 | `src/outline/` | Rendering source to outlines, parsing outlines (`[was]` / `…` pre-pass), printing and layouts |
 | `src/diff/` | Edited outline + current code → plan (matching, comparisons, the consistency service) |
 | `src/apply/` | The engine: renames, moves and imports, reorders, docs/exports, writing, `--verify`, residual references |
+| `src/project/boundary.ts` | The write boundary: the one place that decides what husk may write |
 | `src/check/` | The evaluation-order safety model |
 | `src/engine/` | In-memory workspace over the TypeScript language service; node lookup |
 | `src/commands/`, `src/cli/` | Commands and the CLI |

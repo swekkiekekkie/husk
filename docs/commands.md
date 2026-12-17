@@ -21,7 +21,7 @@ husk looks for `husk.config.json` in the current directory and its parents. That
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Errors: in the outline, the plan, or while applying. Nothing was written. |
+| `1` | Errors: in the outline, the plan, or while applying. Nothing was written, unless the message says otherwise (`write-failed` that could not be undone, `outline-write-failed`). |
 | `2` | Outlines are stale (`husk outline --check`) |
 | `3` | `--verify` found new type errors. Nothing was written. |
 | `4` | Usage error (unknown command or flag, invalid configuration) |
@@ -53,7 +53,7 @@ husk outline [--check] [--force] [--json]
 
 Generates outlines for all source files, or refreshes them.
 
-- Sections that hold **edits not yet applied** are kept exactly as they are; everything else is regenerated. Refreshing never loses your work.
+- Sections that hold **edits not yet applied** are kept exactly as they are; everything else is regenerated. An edited section whose source changed or disappeared is kept too, and reported as `section-conflict`, because its edits can no longer be applied as they are. See [stale sections](outline-format.md#stale-sections).
 - The `postOutline` [hook](configuration.md#hooks) runs when outline files changed.
 - If an outline file can't be read (it has syntax errors), `husk outline` stops, because it can't tell which sections hold edits. Fix the errors (`husk plan` lists them) or use `--force`.
 
@@ -97,7 +97,7 @@ Carries the outline edits into the code, then regenerates the outlines.
 1. The plan is computed; if it has errors, nothing happens.
 2. All operations are carried out in memory: file renames, renames, moves, export changes, reorders, docs.
 3. Safety checks run: name clashes, [evaluation order](safety.md#evaluation-order), residual references, and type errors with `--verify`.
-4. All files are written at once, or none are.
+4. All files are written. If a write fails, the ones already written are restored.
 5. Outlines are regenerated, and the `postApply` [hook](configuration.md#hooks) runs, if configured.
 
 | Option | |
@@ -129,6 +129,7 @@ husk rename <file>#<Class>.<member> <newName>
 Edits the outline: writes `newName[was name]` at the declaration or member, then prints the resulting plan. Nothing is applied.
 
 - Renaming an already renamed declaration keeps the original old name.
+- Like `mv` and `reorder`, it refuses to edit a stale section (run `husk outline` first), and a name that the file declares more than once.
 - A getter and setter pair is renamed together.
 
 ```sh

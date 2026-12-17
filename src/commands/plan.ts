@@ -8,6 +8,7 @@ import { diff } from "../diff/diff.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { hasErrors, type Plan } from "../plan/plan.ts";
 import { buildBase } from "../project/base.ts";
+import { newPathProblem, unsafePath } from "../project/boundary.ts";
 import type { HuskConfig } from "../project/config.ts";
 import { scanSources } from "../project/scan.ts";
 import { EXIT, readOutlines } from "./outline.ts";
@@ -37,6 +38,20 @@ function checkPinned(cfg: HuskConfig, plan: Plan, base: Section[]): Diagnostic[]
   return out;
 }
 
+/** Paths that outlines introduce: new files and new names of files (design 06 §10). */
+function checkNewPaths(cfg: HuskConfig, edited: Section[], base: Section[]): Diagnostic[] {
+  const existing = new Set(base.map((s) => s.path));
+  const out: Diagnostic[] = [];
+  for (const s of edited) {
+    if (existing.has(s.path) || (s.hash !== null && s.wasPath === undefined)) continue; // reported by the diff
+    const problem = newPathProblem(cfg, s.path);
+    if (problem) {
+      out.push({ ...unsafePath(s.path, problem, "in the `// @file` header, use a path that is free, relative to the project root, and covered by include"), ...s.loc });
+    }
+  }
+  return out;
+}
+
 export interface PlanResult {
   exitCode: number;
   plan: Plan;
@@ -61,6 +76,7 @@ export async function runPlan(cfg: HuskConfig): Promise<PlanResult> {
     edited.push(...parsed.sections);
     diagnostics.push(...parsed.diagnostics);
   }
+  if (!hasErrors({ diagnostics })) diagnostics.push(...checkNewPaths(cfg, edited, base.sections));
   // Only diff when the outlines could be read; otherwise the diff errors are noise.
   const plan: Plan = hasErrors({ diagnostics }) ? { ops: [], diagnostics } : diff(base.sections, edited);
   if (plan.diagnostics !== diagnostics) plan.diagnostics = [...diagnostics, ...plan.diagnostics];

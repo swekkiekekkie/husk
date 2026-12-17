@@ -23,7 +23,9 @@ Each message includes a `fix:` line with what to do. This page adds context.
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `stale-section` | The source file changed after this section was generated. | Run `husk outline`, then redo the edits in that section. |
+| `stale-section` | The source file changed after this section was generated. | Run `husk outline`. An untouched section is refreshed; for an edited one, see `section-conflict`. |
+| `section-conflict` (warning) | `husk outline` kept a section: it has edits (or may have, if husk 0.1.0 wrote it), and its source changed or is gone. | Note the edits, delete the section, run `husk outline`, redo them. `husk reset` discards all edits at once. |
+| `duplicate-name` | The edit would need husk to tell apart declarations or members that share a name, which it can't yet. | Make that change in the code, or give them different names there first. See [repeated names](outline-format.md#how-husk-matches-declarations). |
 | `unknown-file` | A section refers to a file that doesn't exist. | Regenerate outlines; check the path. |
 | `new-file-exists` | A section without a hash (a new file) uses the path of an existing file. | Restore the header with its hash, or choose a new path. |
 | `file-rename-conflict` | A file would be renamed to a path that already exists. | Choose a free path. |
@@ -55,15 +57,19 @@ Each message includes a `fix:` line with what to do. This page adds context.
 | `export-in-use` | Removing `export` (or changing default/named) would break files that import it. | Keep the export. |
 | `cannot-rename` (external contract) | The member implements or overrides a member of a type declared outside the project (TypeScript's lib, a dependency), also through in-project base classes. | Keep its name. |
 | `cannot-export` | The export can't be changed in place (e.g. `export default` on a variable, or an `export { … }` list). | Change it by hand. |
+| `cannot-reorder` (code would break) | In the new order, separators, semicolons or comments would merge or swallow declarations or members. Enum members often hit this. | Restore the order, or reorder in the code. |
 | `cannot-rename`, `cannot-move`, `cannot-reorder`, `cannot-edit-doc` | husk couldn't locate the declaration, e.g. an anonymous default export. | Give it a name first, or edit by hand. |
 | `dirty-tree` | Files husk would change have uncommitted modifications. | Commit or stash them, or use `--force`. |
 | `verify-failed` | Type checking found new errors: with `--verify`, or automatically after renaming members of interfaces or type literals, when an object literal of that shape couldn't be reached. | See the listed errors. For structural renames: keep the name, or rename the listed properties by hand. |
-| `write-failed` | Writing failed. Nothing was changed. | Check permissions and disk space. |
+| `write-failed` | Writing failed. husk put everything back, or the message says what it couldn't and where the originals are. | Check permissions and disk space. |
+| `outline-write-failed` | The code was changed, but the outlines couldn't be regenerated. | Fix the cause, then `husk reset`. |
+| `unsafe-path` | husk would write where it mustn't: outside the project, into `.git` or `node_modules`, through a link, or to a new path that is taken, malformed or not a source file. | Use a normal path inside the project. For files of the same repository, run husk from a root that contains them. |
+| `not-utf8` | The refactor would rewrite a file that isn't UTF-8. Nothing was written. | Convert the file to UTF-8, or leave it and what it uses unchanged. |
 | `export-added` (note) | husk added `export` to a declaration because moved code now imports it. | Nothing. |
 | `param-propagated` (note) | A parameter rename was carried to an implementation, or skipped because that implementation used another name. | Nothing. |
 | `ts-nocheck-boundary` (warning) | Code moved into or out of a file with `// @ts-nocheck`, so it is now type-checked for the first time, or no longer. | Check the new type errors, or that unchecked code is intended. |
 | `namespace-reexport` (warning) | An `export * as ns from` barrel no longer contains a moved declaration. | Check that barrel's consumers. |
-| `hook-failed` (warning) | A `postApply` or `postOutline` hook exited with an error. husk's own changes were made. | Fix the command in `husk.config.json`, and run it by hand. |
+| `hook-failed` (warning) | A `postApply` or `postOutline` hook exited with an error, or was skipped because a file name with shell syntax would have gone into its `{files}`. husk's own changes were made. | Fix the command in `husk.config.json`, and run it by hand. |
 | `residual-reference` (warning) | An old name or path appears in a string, a mock/import call, or a document. | Check and update by hand. |
 
 ## Evaluation order

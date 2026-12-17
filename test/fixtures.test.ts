@@ -59,6 +59,10 @@ function listCases(): string[] {
   return out;
 }
 
+/**
+ * A tree as bytes: each string is latin1, one character per byte. Decoding as UTF-8 would make a
+ * file and its corrupted copy compare equal (F7).
+ */
 function readTree(root: string, skip: (rel: string) => boolean = () => false): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (dir: string) => {
@@ -67,7 +71,7 @@ function readTree(root: string, skip: (rel: string) => boolean = () => false): M
       const rel = relative(root, abs).replace(/\\/g, "/");
       if (skip(rel)) continue;
       if (statSync(abs).isDirectory()) walk(abs);
-      else out.set(rel, readFileSync(abs, "utf8"));
+      else out.set(rel, readFileSync(abs, "latin1"));
     }
   };
   walk(root);
@@ -80,7 +84,7 @@ function writeTree(root: string, tree: Map<string, string>): void {
   rmSync(root, { recursive: true, force: true });
   for (const [rel, text] of tree) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
-    writeFileSync(join(root, rel), text);
+    writeFileSync(join(root, rel), text, "latin1");
   }
 }
 
@@ -99,7 +103,7 @@ function runTree(tree: Map<string, string>): { status: number | null; stdout: st
   writeFileSync(join(out, "package.json"), '{ "type": "commonjs" }\n');
   for (const [rel, text] of tree) {
     if (!/\.(ts|tsx|js|jsx|mts|cts)$/.test(rel) || rel.endsWith(".d.ts")) continue;
-    const js = ts.transpileModule(text, {
+    const js = ts.transpileModule(Buffer.from(text, "latin1").toString("utf8"), {
       fileName: rel,
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.React },
     }).outputText;

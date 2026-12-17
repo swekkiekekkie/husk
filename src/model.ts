@@ -97,6 +97,8 @@ export interface Section {
   path: string;
   /** Short content hash of the source file at outlining time; null for a new file. */
   hash: string | null;
+  /** Hash of the section's text as husk printed it (outline format v2); absent in v1 outlines. */
+  bodyHash?: string;
   /** `[was <oldPath>]` on the section header. */
   wasPath?: string;
   /** Read-only summary of re-exports (`export … from`), one entry per statement, normalized. */

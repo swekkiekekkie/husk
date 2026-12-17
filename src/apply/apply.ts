@@ -9,7 +9,9 @@ import ts from "typescript";
 import type { Diagnostic } from "../model.ts";
 import { asContainer, enclosingFunctionLike, findMembers, findParameter, findTopLevel, memberNameNode, nodeAt, visibleSignatures } from "../engine/locate.ts";
 import { EditConflictError, type Workspace } from "../engine/workspace.ts";
-import { parseSource } from "../outline/syntax.ts";
+import { bindingNames, parseSource } from "../outline/syntax.ts";
+import { defaultRenderOptions } from "../outline/render.ts";
+import { baseSection } from "../project/base.ts";
 import { memberRef } from "../plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
 import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
@@ -179,6 +181,28 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
     requests.forEach((req, i) => report.applied.push(`rename  ${req.label} → ${req.to} (${r.counts[i]} reference${r.counts[i] === 1 ? "" : "s"})`));
   }
 
+  // Renames and moves can give a declaration a namesake, and later phases find by name (F1, F2).
+  const namesakes = new Map<string, Set<string>>();
+  const noteNamesakes = (file: string, names: string[]) => {
+    const items = baseSection(file, ws.read(file), defaultRenderOptions).section.items.filter((i) => i.kind !== "export-default");
+    for (const name of names) {
+      if (items.filter((i) => i.names.includes(name)).length > 1) namesakes.set(file, (namesakes.get(file) ?? new Set()).add(name));
+    }
+  };
+  /** Refuse an op on a name that this apply made ambiguous; with no name, on a file that has one. */
+  const refuseNamesake = (file: string, name?: string) => {
+    const names = namesakes.get(file);
+    const hit = name === undefined ? names?.values().next().value : names?.has(name) ? name : undefined;
+    if (hit === undefined) return;
+    fail(
+      "duplicate-name",
+      `${file} would have more than one ${hit} after this refactor's renames and moves, so husk cannot tell which of them the other edits mean`,
+      file,
+      "apply the rename or move by itself (a moved declaration goes below the others, as it is), or choose another name",
+    );
+  };
+  for (const op of of("rename")) noteNamesakes(ids.file(op.file), [op.to]);
+
   // Checkpoint for the evaluation-order checks: renames cannot change evaluation order, so the
   // state after them is the baseline that moves and reorders are compared against.
   const baselineFiles = new Map(projectFiles(ws).map((p) => [p, ws.read(p)] as const));
@@ -186,6 +210,10 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
   // Phase 3: moves, all in one batch.
   const moveOps = of("move");
   if (moveOps.length > 0) {
+    for (const op of moveOps) refuseNamesake(ids.file(op.file), ids.name(op.file, op.name));
+    if (hasErrors(report)) return report;
+    // Every name that moves, not only the first of its statement.
+    const movedNames = moveOps.map((op) => ({ to: op.to, names: findNames(ws.sourceFile(ids.file(op.file)), ids.name(op.file, op.name)) }));
     const r = computeMoves(
       ws,
       moveOps.map((op) => ({ file: ids.file(op.file), name: ids.name(op.file, op.name), to: op.to, label: `${op.file}:${op.name}` })),
@@ -203,10 +231,17 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
       ids.moveTo(op.file, op.name, op.to);
       report.applied.push(`move    ${op.file}:${op.name} → ${op.to}`);
     }
+    for (const m of movedNames) noteNamesakes(m.to, m.names);
     for (const a of r.autoExported) {
       report.diagnostics.push({ severity: "info", code: "export-added", message: `exported ${a.name} in ${a.file}: ${a.reason}`, file: a.file });
     }
   }
+
+  for (const op of of("setExport")) refuseNamesake(ids.fileOf(op.file, op.name), ids.name(op.file, op.name));
+  for (const op of of("reorder")) refuseNamesake(op.file);
+  for (const op of of("reorderMembers")) refuseNamesake(op.file, op.owner);
+  for (const op of of("doc")) refuseNamesake(ids.fileOf(op.file, op.name), ids.name(op.file, op.name));
+  if (hasErrors(report)) return report;
 
   // Phase 4: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
   for (const op of of("setExport")) {
@@ -289,6 +324,13 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
   const changed = new Set([...finalFiles.keys()].filter((p) => baselineFiles.get(p) !== finalFiles.get(p)));
   report.diagnostics.push(...checkEvalOrder(snapshot(ws, baselineFiles), snapshot(ws, finalFiles), changed, safety));
   return report;
+}
+
+/** All names bound by the declaration of `name`. */
+function findNames(sf: ts.SourceFile, name: string): string[] {
+  const first = findTopLevel(sf, name)?.statements[0];
+  if (!first || !ts.isVariableStatement(first)) return [name];
+  return first.declarationList.declarations.flatMap((d) => bindingNames(d.name));
 }
 
 /**

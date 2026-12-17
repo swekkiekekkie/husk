@@ -2,6 +2,44 @@
 
 All notable changes to husk are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and husk uses [semantic versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-17
+
+Fixes for lost code, lost edits and writes outside the project. **Upgrading is recommended, and changes the outline format.**
+
+### Upgrading
+
+- Outlines get a second hash in each header (`#<source>.<body>`). husk reads 0.1.0 outlines; 0.1.0 refuses new ones, so upgrade everyone and CI together.
+- Apply pending edits and run `husk outline` **before** upgrading. Afterwards run `husk outline` once and commit the result; until then `husk outline --check` reports every outline as stale. A 0.1.0 section that is already stale is kept as a `section-conflict`; `husk reset` clears them all.
+
+### Security
+
+- Section headers, links and config could make husk write, overwrite or delete files outside the project, in `.git` and in `node_modules`, including on a plain `husk outline`. A crafted header could also put code into import statements, and a file name could run a command through a hook that puts quotes around `{files}`.
+
+### Fixed
+
+- Reordering deleted or duplicated code where a name repeats, and could fuse or comment out code where separators or comments didn't survive the new order (notably enum members).
+- Edits of a declaration or member whose name repeats were applied to another one.
+- Files that aren't UTF-8 were corrupted.
+- A write that failed partway left files changed while reporting that nothing was.
+- `husk outline` discarded edits in sections whose source or options had changed or whose file was gone.
+- Outlines under dot directories were written and never read.
+- A `@param` rename inside a class or interface silently dropped the other edits to it.
+- The evaluation-order check missed reads of a value that shares its name with a type.
+
+### Changed
+
+- New refusals: `duplicate-name`, `unsafe-path`, `not-utf8`, and `cannot-reorder` for orders that would break code. A few edits that happened to work before are now refused, such as renaming or moving a declaration whose name repeats.
+- Projects whose refactors edit files above the root need to run husk from a root that contains them.
+- When moved code needs a name that a file declares more than once, every declaration of it is exported (reported as `export-added`).
+- Hooks that use `{files}` are skipped for file names with shell syntax.
+- `outlineDir` can no longer be the project root or inside `node_modules`.
+- New diagnostics: `section-conflict`, `outline-write-failed`.
+- `husk rename`, `mv` and `reorder` no longer save edits into stale sections.
+
+### Known issues
+
+- Some bugs are still open, including ones that can change behavior without a warning. See [known bugs](https://github.com/swekkiekekkie/husk/blob/master/docs/limitations.md#known-bugs).
+
 ## [0.1.0] - 2026-12-15
 
 First release.
@@ -33,4 +71,5 @@ First release.
 - **Commands:** `husk rename`, `husk mv` and `husk reorder` as outline edits; `husk show`; `husk init` with an optional pre-commit hook; `husk reset`.
 - **Configuration:** `husk.config.json` with `pinnedFiles`, safety levels and hooks (`postApply`, `postOutline`), e.g. to regenerate API documentation.
 
+[0.2.0]: https://github.com/swekkiekekkie/husk/releases/tag/v0.2.0
 [0.1.0]: https://github.com/swekkiekekkie/husk/releases/tag/v0.1.0

@@ -18,7 +18,7 @@ export interface ParseResult {
   diagnostics: Diagnostic[];
 }
 
-const HEADER_RE = /^\/\/ @file\s+(\S+)(?:\s+\[was\s+(\S+)\])?(?:\s+#([0-9a-f]+))?\s*$/;
+const HEADER_RE = /^\/\/ @file\s+(\S+)(?:\s+\[was\s+(\S+)\])?(?:\s+#([0-9a-f]+)(?:\.([0-9a-f]+))?)?\s*$/;
 const REEXPORTS_PREFIX = "// @reexports ";
 
 /** Parse one `.husk` file. `fileName` is used for diagnostics and locations. */
@@ -93,6 +93,7 @@ export function parseOutline(fileName: string, text: string): ParseResult {
     diagnostics.push(...d);
     const section: Section = { path, hash: m[3] ?? null, reexports, items, loc };
     if (m[2]) section.wasPath = m[2];
+    if (m[4]) section.bodyHash = m[4];
     sections.push(section);
     raw.push(text.slice(lineStarts[h]!, bodyEnd).replace(/\s+$/, ""));
   });

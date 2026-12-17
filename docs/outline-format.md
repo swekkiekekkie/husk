@@ -17,17 +17,17 @@ This page describes what outlines contain, what you can change, and how husk int
 Outline files have the extension `.husk`. Each holds one or more **sections**, one per source file:
 
 ```ts
-// husk outline v1. Edit freely; apply with `husk apply`. Imports are managed by husk.
+// husk outline v2. Edit freely; apply with `husk apply`. Imports are managed by husk.
 
-// @file src/user/service.ts #3f9c1a7e
+// @file src/user/service.ts #3f9c1a7e.91b2c0de
 // @reexports * from ./types
 export function getUser(id: string): User {…}
 
-// @file src/user/types.ts #a01b22c9
+// @file src/user/types.ts #a01b22c9.5d0e83f4
 export interface User { id: string; email: string }
 ```
 
-- **`// @file <path> #<hash>`** starts a section. The path is relative to the project root. The hash identifies the version of the file the section was generated from.
+- **`// @file <path> #<source>.<body>`** starts a section. The path is relative to the project root. The first hash identifies the version of the file the section was generated from. The second covers the section as husk printed it, so husk can tell whether it was edited. Keep both as they are.
 - **`// @reexports …`** (optional, read-only) summarizes the file's `export … from` statements. husk keeps re-exports up to date itself, so don't edit this line.
 - Which `.husk` file a section is in doesn't matter. husk reads all outline files together, so you can cut and paste sections between them freely. File names only describe what husk put there:
   - `src/api.dir.husk` is a directory (`src/api.1.dir.husk`, `src/api.2.dir.husk`, … when split);
@@ -126,6 +126,13 @@ husk compares your edited outline with an outline it generates from the current 
 
 A declaration in your outline that matches nothing is an error (`create-unsupported`). A declaration in the code that's missing from a section you included is also an error (`delete-unsupported`). **husk never deletes code because it's missing from the outline**, so an outline that was cut short can't destroy anything.
 
+**Repeated names.** When a file declares a name more than once (a type and a const, merged interfaces, a getter and setter), husk can't yet target each of them, so it refuses (`duplicate-name`):
+- moving or renaming any of the declarations of that name;
+- editing any but the first (docs, export, members, parameters);
+- changing their order relative to each other.
+
+Other declarations move around them freely.
+
 A section you leave out of the outline entirely means *leave this file alone*. You can still move declarations out of it by pasting them elsewhere.
 
 ## What you cannot change
@@ -142,4 +149,14 @@ husk restructures code. It doesn't write it. These edits are refused with an exp
 
 ## Stale sections
 
-If a source file changes after its outline was generated (you edited the code, or pulled), its section's hash no longer matches, and husk refuses edits in it (`stale-section`). Run `husk outline`: it refreshes stale sections and keeps sections that hold unapplied edits. Then redo your edits in the refreshed section.
+If a source file changes after its outline was generated (you edited the code, or pulled), its section's hash no longer matches, and husk refuses edits in it (`stale-section`). Run `husk outline`:
+
+| | Section untouched | Section edited |
+|---|---|---|
+| Source unchanged | nothing to do | kept, and planned |
+| Source or outline options changed | regenerated | kept, `section-conflict` |
+| Source gone or excluded | removed | kept, `section-conflict` |
+
+To resolve a conflict, note your edits, delete that section from the outline, run `husk outline`, and redo them in the fresh section. `husk reset` regenerates every section at once, discarding all edits.
+
+Outlines written by husk 0.1.0 have one hash. husk reads them, but it can't tell whether a stale one was edited, so it reports those as conflicts. If they hold no edits, run `husk reset`.

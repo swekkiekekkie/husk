@@ -3,8 +3,9 @@
  * Printing is deterministic: same input, same bytes.
  */
 import { posix } from "node:path";
+import { contentHash } from "../util/text.ts";
 
-export const BANNER = "// husk outline v1. Edit freely; apply with `husk apply`. Imports are managed by husk.";
+export const BANNER = "// husk outline v2. Edit freely; apply with `husk apply`. Imports are managed by husk.";
 
 export interface PrintableItem {
   doc: string | null;
@@ -19,13 +20,26 @@ export interface PrintableSection {
   items: PrintableItem[];
 }
 
-export function sectionHeader(s: PrintableSection): string {
-  return `// @file ${s.path}${s.wasPath ? ` [was ${s.wasPath}]` : ""}${s.hash ? ` #${s.hash}` : ""}`;
+function sectionHeader(s: PrintableSection): string {
+  return `// @file ${s.path}${s.wasPath ? ` [was ${s.wasPath}]` : ""}`;
+}
+
+const HEADER_HASHES = /[ \t]+#[0-9a-f]+(\.[0-9a-f]+)?[ \t]*$/;
+
+/**
+ * The second hash of a header (design 06 §4, §6.2): covers a section's text as husk printed it,
+ * path included, hashes excluded. If it doesn't match, the section was edited.
+ */
+export function bodyHash(sectionText: string): string {
+  // Line endings and trailing whitespace are what checkouts and editors change by themselves.
+  const [header = "", ...body] = sectionText.trimEnd().split(/\r\n?|\n/).map((line) => line.trimEnd());
+  return contentHash([header.replace(HEADER_HASHES, "").trimEnd(), ...body].join("\n"));
 }
 
 /** One section, without trailing newline. */
 export function printSection(s: PrintableSection): string {
-  const lines = [sectionHeader(s)];
+  const header = sectionHeader(s);
+  const lines = [header];
   if (s.reexports.length > 0) lines.push(`// @reexports ${s.reexports.join("; ")}`);
   const blocks = s.items.map((it) => (it.doc ? `${it.doc}\n${it.text}` : it.text));
   let body = "";
@@ -37,7 +51,8 @@ export function printSection(s: PrintableSection): string {
     }
     body += b;
   });
-  return body === "" ? lines.join("\n") : `${lines.join("\n")}\n${body}`;
+  const text = body === "" ? lines.join("\n") : `${lines.join("\n")}\n${body}`;
+  return s.hash ? `${header} #${s.hash}.${bodyHash(text)}${text.slice(header.length)}` : text;
 }
 
 /** A whole `.husk` file: banner plus sections, separated by blank lines, newline-terminated. */

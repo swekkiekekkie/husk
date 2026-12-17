@@ -1,0 +1,6 @@
+// @file src/a.ts
+export type Color = "r";
+
+// @file src/b.ts
+export const a = 1;
+export const Color = { v: 1 };

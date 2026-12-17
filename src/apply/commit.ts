@@ -2,10 +2,12 @@
  * Writing an applied workspace to disk (design §7.4): dirty-tree guard, atomic write, git mv.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, constants, copyFileSync, lstatSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import type { Diagnostic } from "../model.ts";
 import type { Workspace } from "../engine/workspace.ts";
+import { present, unsafePath } from "../project/boundary.ts";
+import { toPosix } from "../util/text.ts";
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -39,6 +41,19 @@ export function guardDirty(root: string, paths: string[]): Diagnostic[] {
   ];
 }
 
+/**
+ * Paths husk would create that git still has in its index (deleted in the working tree only).
+ * Renaming onto one, or undoing that, would drop what is staged there; so --force doesn't waive it.
+ */
+export function guardIndex(root: string, created: string[]): Diagnostic[] {
+  if (created.length === 0 || !isGitRepo(root)) return [];
+  return git(root, ["--literal-pathspecs", "ls-files", "-z", "--", ...created])
+    .out.split("\0")
+    .filter(Boolean)
+    .filter((path, i, all) => all.indexOf(path) === i)
+    .map((path) => unsafePath(path, "is still in git's index", "commit or restore that path first, or choose another"));
+}
+
 /** For tests: fail after this many temp files have been written (env HUSK_FAULT_AFTER_WRITES). */
 function faultAfter(): number {
   const v = process.env.HUSK_FAULT_AFTER_WRITES;
@@ -46,38 +61,141 @@ function faultAfter(): number {
 }
 
 /**
- * Write all changes. Phase 1 writes every new content to a temp file next to its target;
- * if anything fails there, all temps are removed and nothing on disk has changed.
- * Phase 2 performs file renames (git mv when tracked) and moves the temps into place.
+ * Write all changes, or none (design 06 §10).
+ *
+ * Prepare: every new content goes to a temp file next to its target, and every original that will
+ * be replaced is copied next to it. Nothing existing has changed at this point.
+ * Swap: file renames (git mv when tracked), then the temps are moved into place. A failure here is
+ * undone from the copies, newest change first.
+ *
+ * This covers writes that fail, not a process that is killed during the swap.
  */
 export function writeChanges(ws: Workspace): { written: string[]; renamed: Array<{ from: string; to: string }> } {
   const root = ws.root;
   const changes = ws.changes();
-  const temps: Array<{ tmp: string; target: string }> = [];
+  const renamedFrom = new Map(ws.renames.map((r) => [r.to, r.from]));
+  const useGit = isGitRepo(root);
   const limit = faultAfter();
+  const temps: Array<{ rel: string; tmp: string }> = [];
+  const backups = new Map<string, string>();
+  const createdDirs: Array<{ first: string; last: string }> = [];
+  const renamed: Array<{ from: string; to: string; git: boolean }> = [];
+  const installed: string[] = [];
+
+  const makeParent = (rel: string) => {
+    const last = dirname(join(root, rel));
+    const first = mkdirSync(last, { recursive: true });
+    if (first !== undefined) createdDirs.push({ first, last });
+  };
+
   try {
     for (const [rel, text] of changes) {
       if (text === null) continue;
       if (temps.length >= limit) throw new Error("injected write failure (HUSK_FAULT_AFTER_WRITES)");
-      const target = join(root, rel);
-      mkdirSync(dirname(target), { recursive: true });
-      const tmp = `${target}.husk-tmp-${process.pid}`;
-      writeFileSync(tmp, text);
-      temps.push({ tmp, target });
+      makeParent(rel);
+      const tmp = `${join(root, rel)}.husk-tmp-${process.pid}`;
+      // "wx": never through something that is already there, such as a planted link.
+      const fd = openSync(tmp, "wx");
+      temps.push({ rel, tmp });
+      try {
+        writeFileSync(fd, text);
+      } finally {
+        closeSync(fd);
+      }
+    }
+    for (const { rel } of temps) {
+      const original = renamedFrom.get(rel) ?? rel;
+      if ((ws.original(original) ?? null) === null) continue; // a new file
+      const abs = join(root, original);
+      const backup = `${abs}.husk-bak-${process.pid}`;
+      if (lstatSync(abs).isSymbolicLink()) symlinkSync(readlinkSync(abs), backup);
+      else copyFileSync(abs, backup, constants.COPYFILE_EXCL);
+      backups.set(original, backup);
+    }
+
+    for (const { from, to } of ws.renames) {
+      makeParent(to);
+      const tracked = useGit && git(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", from]).ok;
+      const byGit = tracked && git(root, ["mv", "--", from, to]).ok;
+      // git can move the file and then fail on its index: look, don't assume.
+      const moved = byGit || (!present(join(root, from)) && present(join(root, to)));
+      if (!moved) renameSync(join(root, from), join(root, to));
+      renamed.push({ from, to, git: byGit });
+    }
+    for (const { rel, tmp } of temps) {
+      renameSync(tmp, join(root, rel));
+      installed.push(rel);
     }
   } catch (e) {
-    for (const t of temps) rmSync(t.tmp, { force: true });
-    throw e;
+    const unrestored = new Set<string>();
+    const attempt = (rel: string, action: () => void) => {
+      try {
+        action();
+      } catch {
+        unrestored.add(rel);
+      }
+    };
+    const restore = (original: string) =>
+      attempt(original, () => {
+        renameSync(backups.get(original)!, join(root, original));
+        backups.delete(original);
+      });
+
+    for (const rel of [...installed].reverse()) {
+      if (renamedFrom.has(rel)) continue; // restored once it has its old path again
+      if (backups.has(rel)) restore(rel);
+      else attempt(rel, () => rmSync(join(root, rel)));
+    }
+    for (const r of [...renamed].reverse()) {
+      attempt(r.from, () => {
+        if (r.git) {
+          if (git(root, ["mv", "--", r.to, r.from]).ok) return;
+          unrestored.add(`git's index (${r.from} → ${r.to} is still staged)`);
+        }
+        if (present(join(root, r.to))) renameSync(join(root, r.to), join(root, r.from));
+      });
+      if (installed.includes(r.to) && !unrestored.has(r.from)) restore(r.from);
+    }
+
+    discard(temps.map((t) => t.tmp));
+    // While anything is unrestored, every remaining copy stays: it may be the only original.
+    if (unrestored.size === 0) discard(backups.values());
+    for (const { first, last } of [...createdDirs].reverse()) removeEmptyDirs(first, last);
+    throw new WriteFailedError((e as Error).message, [...unrestored], [...backups.values()].map((b) => toPosix(relative(root, b))));
   }
 
-  const useGit = isGitRepo(root);
-  for (const { from, to } of ws.renames) {
-    const src = join(root, from);
-    if (!existsSync(src)) continue;
-    mkdirSync(dirname(join(root, to)), { recursive: true });
-    const tracked = useGit && git(root, ["ls-files", "--error-unmatch", from]).ok;
-    if (!(tracked && git(root, ["mv", from, to]).ok)) renameSync(src, join(root, to));
+  discard(backups.values());
+  return { written: temps.map((t) => t.rel), renamed: [...ws.renames] };
+}
+
+export class WriteFailedError extends Error {
+  constructor(reason: string, unrestored: string[], backups: string[]) {
+    super(
+      unrestored.length === 0
+        ? `writing failed, nothing was changed: ${reason}`
+        : `writing failed (${reason}), and undoing it failed for ${unrestored.join(", ")}: the project is partly changed. The originals husk saved were kept: ${backups.join(", ") || "none"}`,
+    );
   }
-  for (const t of temps) renameSync(t.tmp, t.target);
-  return { written: [...changes.entries()].filter(([, t]) => t !== null).map(([p]) => p), renamed: [...ws.renames] };
+}
+
+/** Best effort: leftovers must not turn a finished write or rollback into a failure. */
+function discard(paths: Iterable<string>): void {
+  for (const p of paths) {
+    try {
+      rmSync(p, { force: true });
+    } catch {
+      // a stray temp file or backup
+    }
+  }
+}
+
+function removeEmptyDirs(first: string, last: string): void {
+  for (let dir = last; dir.length >= first.length; dir = dirname(dir)) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      return; // not empty, so not ours to remove
+    }
+    if (dir === first) return;
+  }
 }

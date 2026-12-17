@@ -1,0 +1,5 @@
+// @file src/a.ts
+export enum E {
+  Green,
+  Red,
+}

@@ -9,7 +9,7 @@ A husk outline puts every doc comment directly next to the signature it describe
 In the outline, a doc comment sits above its declaration or member, exactly as in the source:
 
 ```ts
-// @file src/users.ts #3f9c1a7e
+// @file src/users.ts #3f9c1a7e.91b2c0de
 /** Loads a user. */
 export async function getUser(db: Db, id: string): Promise<User> {…}
 

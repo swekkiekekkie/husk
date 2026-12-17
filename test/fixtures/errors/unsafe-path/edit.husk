@@ -1,0 +1,4 @@
+// @file src/a.ts
+
+// @file src/x";boom();".ts
+export const a = 1;

@@ -1,9 +1,10 @@
 /**
  * `husk init [--mode committed|ephemeral] [--layout …] [--hook]` (design §8).
  */
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { appendFile, chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { checkOutlineFiles, present, writeProblem } from "../project/boundary.ts";
 import { CONFIG_FILE, resolveConfig } from "../project/config.ts";
 import { EditError } from "./edit.ts";
 import { runOutline } from "./outline.ts";
@@ -25,11 +26,17 @@ export interface InitOptions {
 export async function runInit(root: string, opts: InitOptions): Promise<string[]> {
   const out: string[] = [];
   const configPath = join(root, CONFIG_FILE);
-  if (existsSync(configPath)) throw new EditError(`${CONFIG_FILE} already exists`);
+  if (present(configPath)) throw new EditError(`${CONFIG_FILE} already exists`);
   const raw: Record<string, unknown> = { $schema: "./node_modules/husk-refactor/schema.json", mode: opts.mode ?? "committed" };
   if (opts.layout) raw.layout = opts.layout;
   const cfg = resolveConfig(root, raw); // validates
-  await writeFile(configPath, `${JSON.stringify(raw, null, 2)}\n`);
+  // Everything init writes is checked before it writes anything.
+  const isLink = (path: string) => present(path) && lstatSync(path).isSymbolicLink();
+  const gitignore = cfg.mode !== "ephemeral" ? undefined : isLink(join(root, ".gitignore")) ? "is a link" : writeProblem(root, ".gitignore");
+  if (gitignore) throw new EditError(`husk will not write .gitignore: it ${gitignore}`);
+  const outlineDir = checkOutlineFiles(cfg, []);
+  if (outlineDir.length > 0) throw new EditError(outlineDir[0]!.message);
+  await writeFile(configPath, `${JSON.stringify(raw, null, 2)}\n`, { flag: "wx" });
   out.push(`wrote ${CONFIG_FILE}`);
 
   if (cfg.mode === "ephemeral") {
@@ -45,15 +52,18 @@ export async function runInit(root: string, opts: InitOptions): Promise<string[]
   } else if (opts.hook) {
     const hooks = join(root, ".git", "hooks");
     const hook = join(hooks, "pre-commit");
-    if (!existsSync(hooks)) out.push("no .git/hooks directory: skipped the pre-commit hook");
-    else if (existsSync(hook)) out.push("a pre-commit hook already exists; add this line to it: npx husk outline --check");
+    if (isLink(join(root, ".git")) || isLink(hooks)) out.push(".git/hooks is a link: skipped the pre-commit hook; add this line to it yourself: npx husk outline --check");
+    else if (!existsSync(hooks)) out.push("no .git/hooks directory: skipped the pre-commit hook");
+    else if (present(hook)) out.push("a pre-commit hook already exists; add this line to it: npx husk outline --check");
     else {
-      await writeFile(hook, HOOK);
+      await writeFile(hook, HOOK, { flag: "wx" });
       await chmod(hook, 0o755);
       out.push("installed .git/hooks/pre-commit (husk outline --check)");
     }
   }
   const r = await runOutline(cfg);
+  const failed = r.diagnostics.find((d) => d.code === "unsafe-path");
+  if (failed) throw new EditError(failed.message);
   out.push(`outlines: ${r.written.length} written to ${cfg.outlineDir}/`);
   return out;
 }

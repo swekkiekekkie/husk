@@ -123,14 +123,15 @@ describe("husk outline", () => {
     if (kept) expect(p.read("husk/outline.husk")).toContain(edited.includes("Fetch") ? "/** Fetch. */" : "// @file src/user");
   });
 
-  test("a stale section is regenerated even if it was edited (its edits could not be applied anyway)", async () => {
+  test("a stale section that was edited is kept and reported (0.1.0 discarded the edit)", async () => {
     const p = project(sources, { layout: "single" });
     await runOutline(p.cfg);
     p.write("husk/outline.husk", p.read("husk/outline.husk").replace("/** Get. */", "/** Edited. */"));
     p.write("src/user/service.ts", `${sources["src/user/service.ts"]}export const extra = 1;\n`);
     const r = await runOutline(p.cfg);
     expect(r.exitCode).toBe(EXIT.ok);
-    expect(p.read("husk/outline.husk")).toContain("export const extra = 1;");
+    expect(r.diagnostics.map((d) => d.code)).toEqual(["section-conflict"]);
+    expect(p.read("husk/outline.husk")).toContain("/** Edited. */");
   });
 
   test("removes outline files that are no longer produced", async () => {

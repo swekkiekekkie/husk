@@ -1,0 +1,2 @@
+src/a.ts error not-utf8: src/a.ts is not valid UTF-8, so husk cannot rewrite it without corrupting it; nothing was written
+  fix: convert the file to UTF-8 first, or leave it and what it uses unchanged

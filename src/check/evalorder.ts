@@ -37,8 +37,8 @@ export interface EvalItem {
 
 export interface ModuleFacts {
   items: EvalItem[];
-  /** name → item index */
-  byName: Map<string, number>;
+  /** name → index of every item declaring it, in source order */
+  byName: Map<string, number[]>;
 }
 
 const EFFECT_KINDS = new Set([
@@ -219,8 +219,8 @@ export function analyzeModule(path: string, text: string): ModuleFacts {
     const key = names[0] ?? `stmt:${s.getText(sf).replace(/\s+/g, " ").slice(0, 60)}#${stmtNo++}`;
     items.push({ key, names, cls, deps: col.deps, calls: col.calls, news: col.news, hoisted, bodyDeps: body.deps, bodyCalls: body.calls, constructDeps });
   }
-  const byName = new Map<string, number>();
-  items.forEach((it, idx) => it.names.forEach((n) => byName.set(n, idx)));
+  const byName = new Map<string, number[]>();
+  items.forEach((it, idx) => it.names.forEach((n) => byName.set(n, [...(byName.get(n) ?? []), idx])));
   return { items, byName };
 }
 
@@ -240,39 +240,42 @@ function requiredAt(m: ModuleFacts, item: EvalItem): Map<string, string> {
   const follow = (fname: string, via: string) => {
     if (seen.has(fname)) return;
     seen.add(fname);
-    const idx = m.byName.get(fname);
-    if (idx === undefined) return;
-    const f = m.items[idx]!;
-    if (f.hoisted) {
+    for (const idx of m.byName.get(fname) ?? []) {
+      const f = m.items[idx]!;
+      if (!f.hoisted) continue;
       for (const d of f.bodyDeps) if (!need.has(d)) need.set(d, `${via}${fname}()`);
       for (const c of f.bodyCalls) follow(c, `${via}${fname}() → `);
     }
   };
   for (const c of item.calls) follow(c, "");
   for (const n of item.news) {
-    const idx = m.byName.get(n);
-    const c = idx === undefined ? undefined : m.items[idx];
-    if (c) for (const d of c.constructDeps) if (!need.has(d)) need.set(d, `new ${n}()`);
+    for (const idx of m.byName.get(n) ?? []) {
+      for (const d of m.items[idx]!.constructDeps) if (!need.has(d)) need.set(d, `new ${n}()`);
+    }
   }
   return need;
 }
 
 /** R1 violations of one module: "item uses dep" pairs where dep is declared later. */
-export function tdzViolations(m: ModuleFacts): Array<{ item: string; dep: string; via: string }> {
-  const out: Array<{ item: string; dep: string; via: string }> = [];
+export function tdzViolations(m: ModuleFacts): Array<{ item: string; dep: string; via: string; decl?: number }> {
+  const out: Array<{ item: string; dep: string; via: string; decl?: number }> = [];
   m.items.forEach((item, i) => {
     if (item.hoisted || item.cls === "inert") return;
     for (const [dep, via] of requiredAt(m, item)) {
-      const j = m.byName.get(dep);
-      if (j === undefined || j <= i) continue; // not a top-level name here, or declared before (or by this item)
-      const d = m.items[j]!;
-      // Function declarations are hoisted; inert items (types, ambient declarations) have no TDZ.
-      if (d.hoisted || d.cls === "inert") continue;
-      out.push({ item: item.key, dep, via });
+      (m.byName.get(dep) ?? []).forEach((j, nth) => {
+        if (j <= i) return; // declared before (or by this item)
+        const d = m.items[j]!;
+        // Function declarations are hoisted; inert items (types, ambient declarations) have no TDZ.
+        if (d.hoisted || d.cls === "inert") return;
+        // `decl`: which of several declarations of the name, so that a new violation isn't taken for an old one.
+        out.push({ item: item.key, dep, via, ...(nth > 0 ? { decl: nth } : {}) });
+      });
     }
   });
   return out;
 }
+
+const violationKey = (v: { item: string; dep: string; decl?: number }) => `${v.item}\0${v.dep}\0${v.decl ?? 0}`;
 
 export type Level = "warn" | "error" | "off";
 
@@ -366,9 +369,9 @@ export function checkEvalOrder(before: ModuleSnapshot, after: ModuleSnapshot, ch
   // R1
   for (const p of changed) {
     if (!after.files.has(p) || !isSource(p)) continue;
-    const old = new Set(before.files.has(p) ? tdzViolations(fb(p)).map((v) => `${v.item}\0${v.dep}`) : []);
+    const old = new Set(before.files.has(p) ? tdzViolations(fb(p)).map(violationKey) : []);
     for (const v of tdzViolations(fa(p))) {
-      if (old.has(`${v.item}\0${v.dep}`)) continue;
+      if (old.has(violationKey(v))) continue;
       diags.push({
         severity: "error",
         code: "eval-tdz",
