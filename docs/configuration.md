@@ -56,6 +56,7 @@ How sections are grouped into outline files. It's purely about convenience: husk
 | `include` | all `.ts .tsx .mts .cts .js .jsx .mjs .cjs` files | Globs, relative to the root. |
 | `exclude` | `[]` | Extra globs to skip. `node_modules`, `dist`, `build`, `coverage`, `.git`, `*.d.ts` and the outline directory are always skipped. New files must match `include` and not `exclude`. `husk apply` refuses to edit other files unless you pass `--allow-guarded`. |
 | `tsconfig` | `"tsconfig.json"` | Used for module resolution, path aliases, JSX and compiler options. If it's missing, sensible defaults apply. |
+| `languages` | `{ "typescript": {} }` | The languages of the project, each with its own options. TypeScript and JavaScript are the only language for now; `"languages": { "typescript": { "tsconfig": "tsconfig.app.json" } }` takes precedence over the top-level `tsconfig`. Files of a language that isn't listed aren't outlined. |
 
 `outlineDir` must be a directory of its own inside the project: not the root, not in `.git` or `node_modules`, and without links inside it.
 

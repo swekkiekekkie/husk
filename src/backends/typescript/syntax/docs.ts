@@ -1,3 +1,7 @@
+/**
+ * Where a doc comment goes and how it is written (06a `placeDoc`): above the declaration,
+ * re-indented to it, and nothing but the doc may change (06 §9.3).
+ */
 import ts from "typescript";
 import { getDoc } from "./ast.ts";
 import { type TextEdit, applyEdits } from "../../../engine/workspace.ts";

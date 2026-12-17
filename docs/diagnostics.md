@@ -26,6 +26,7 @@ Each message includes a `fix:` line with what to do. This page adds context.
 |---|---|---|
 | `stale-section` | The source file changed after this section was generated. | Run `husk outline`. An untouched section is refreshed; for an edited one, see `section-conflict`. |
 | `section-conflict` (warning) | `husk outline` kept a section: it has edits (or may have, if husk 0.1.0 wrote it), and its source changed or is gone. | Note the edits, delete the section, run `husk outline`, redo them. `husk reset` discards all edits at once. |
+| `no-backend` | A section is for a file husk has no language for (`// @file notes.md`). | Outline sections are for the project's source files; remove it. |
 | `unknown-file` | A section refers to a file that doesn't exist. | Regenerate outlines; check the path. |
 | `new-file-exists` | A section without a hash (a new file) uses the path of an existing file. | Restore the header with its hash, or choose a new path. |
 | `file-rename-conflict` | A file would be renamed to a path that already exists. | Choose a free path. |

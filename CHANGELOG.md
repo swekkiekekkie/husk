@@ -4,6 +4,12 @@ All notable changes to husk are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- husk is now built as a core that knows no language and one backend per language, TypeScript and JavaScript being the first (design 06). Outlines are byte-identical to those of 0.2.1.
+- `husk.config.json` accepts `languages`, with a block of options per language. Without it the project is TypeScript, as before.
+- An outline section for a file no backend reads (`// @file notes.md`) is refused as `no-backend`.
+
 ### Fixed
 
 - A section that was out of date but held no edits blocked every plan (`stale-section`). It is left out now, until `husk outline` refreshes it.

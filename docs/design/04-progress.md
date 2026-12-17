@@ -2,6 +2,19 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-17 — N4: the TS syntax frontend, registry and config (not committed as a release; awaiting the owner's review)
+
+- Owner (messages 31, 32): head start on N4 with husk doing the restructuring; v0.2.1 was tagged and pushed, but the npm publish needs the owner's 2FA and the owner decided to **skip 0.2.1 and publish N4 as 0.2.2**. husk 0.2.1 was installed from a local `npm pack` of the tag, and later from a worktree of HEAD, to restructure this repository.
+- **Done by husk** (commits say so): 19 file moves into `src/core/` and `src/backends/typescript/syntax/` (53 files rewired); the tokenizer, extractor and doc placement split out of core files; the model into `backend-api/` with `NodeId`; the frontend's data types into `backend-api/syntax.ts`; the safety level types into core config. By hand: three prose/test path references and one dynamic `import()` husk reported but doesn't rewrite.
+- **By hand:** `backend-api/{syntax,backend}.ts` (`SyntaxFrontend`: fingerprint, render, opaqueSpans, standIn, parse, tokenize; `Backend`, `Language`); the TS frontend and backend objects; `core/project/registry.ts`, which backends register with from `src/backends/index.ts` (imported by the CLI, the commands and the test setup), since core may not import them; the pre-pass in core, over the frontend's opaque spans; `sectionHash(text, fingerprint)` in core; the `languages` config block and schema; `no-backend` for sections of files no backend reads.
+- **Gate:** the outlines of the four corpus repositories (398 files) are byte-identical, hashes included, between 0.2.1 and N4. `test/architecture.test.ts`: `backend-api` imports nothing outside itself; `core` imports only `core`, `backend-api` and Node.
+- **Found by using husk on itself, fixed with regression tests:** untouched stale sections blocked plans; a comment written between declarations was dropped (06 §6.1 gap left by N3); a move that cuts the first declaration below a file header, when the file still uses it, conflicted (`internal-edit-conflict`); an import added to a file without imports had no extension, which `nodenext` rejects. Also: the evaluation-order check calls `new Set([...])` of constants a side effect (accepted as a risk here; a false-positive class to look at).
+- **Decisions for the review:**
+  - **The frontend returns the outline model** (`Item`, `Member`), now in `backend-api/model.ts`, not 06a's `SyntaxNode` with bindings, spaces and `allows`. The core still branches on TS item kinds in a few places (pinned kinds, quoted modules, accessors). Rewriting the model is its own step; it must happen before N7's gate ("core diff has no Python branch").
+  - **`placeDoc` is not in the contract yet:** doc placement moved to the TS frontend, but apply (TS engine, N5) calls it directly.
+  - **Not done:** the per-language header comment token and printing `@wiring` (they change nothing until a second language), and moving fixtures to `test/fixtures/<backend>/`.
+  - The registry is a module-level list set at start-up, not a parameter threaded through core.
+
 ## 2026-12-17 — N3: format v2, edit accounting, refresh (owner: "the code looks good", message 30; released as 0.2.1)
 
 - Owner (message 29): proceed to N3. The second hash and most of the refresh table were already in 0.2.0 (N0).

@@ -1,9 +1,6 @@
 /**
- * Token-level comparison of outline code, modulo renames (design §5.2, 06 §6.1).
- *
- * What this leaves out is, by definition, formatting: whitespace, and a comma right before a
- * closing bracket. Comments are tokens, compared exactly apart from trailing whitespace and
- * uniform indentation, so an edit to one is never silently lost (F15).
+ * Comparison of outline code, modulo renames (design §5.2, 06 §6.1), over the token stream of the
+ * file's frontend: what that stream leaves out is formatting, and nothing else.
  */
 import { frontendFor } from "../project/registry.ts";
 import type { Token } from "../../backend-api/syntax.ts";

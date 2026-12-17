@@ -29,15 +29,14 @@ pnpm husk -- plan    # run the CLI from source
 
 | Path | |
 |---|---|
-| `src/outline/` | Rendering source to outlines, parsing outlines (`[was]` / `…` pre-pass), printing and layouts |
-| `src/diff/` | Edited outline + current code → plan (matching, comparisons, the consistency service) |
-| `src/apply/` | The engine: renames, moves and imports, reorders, docs/exports, writing, `--verify`, residual references |
-| `src/core/write/boundary.ts` | The write boundary: the one place that decides what husk may write |
-| `src/check/` | The evaluation-order safety model |
-| `src/engine/` | In-memory workspace over the TypeScript language service; node lookup |
+| `src/backend-api/` | The contract between the core and a language backend: the outline model, `SyntaxFrontend`, `Backend`. Imports nothing |
+| `src/core/` | Everything that knows no language: outline sections, pre-pass and printing (`outline/`), node identity (`model/`), edited outline + current code → plan (`diff/`, `plan/`), the closure check (`checks/`), the write boundary (`write/`), config, scanning, hooks and the backend registry (`project/`). A test keeps it from importing a backend or TypeScript |
+| `src/backends/typescript/syntax/` | The TypeScript frontend: rendering, the outline extractor, lexer, tokens, doc placement |
+| `src/backends/index.ts` | The list of backends; importing it registers them |
+| `src/apply/`, `src/engine/`, `src/check/` | The TypeScript engine, until it moves into its backend: renames, moves and imports, reorders, writing, `--verify`, residual references, the workspace, evaluation order |
 | `src/commands/`, `src/cli/` | Commands and the CLI |
 | `test/fixtures/` | End-to-end fixture projects (see below) |
-| `docs/design/` | The design documents: brief, technical design, testing plan, progress log |
+| `docs/design/` | The design documents: brief, technical design, testing plan, progress log; `06` is the multi-language architecture |
 
 The [technical design](docs/design/02-technical-design.md) explains the architecture and the reasoning behind it.
 

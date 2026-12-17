@@ -1,3 +1,8 @@
+/**
+ * The TypeScript token stream that outline code is compared by (06 §6.1). What it leaves out is,
+ * by definition, formatting: whitespace, and a comma right before a closing bracket. Comments are
+ * tokens, compared exactly apart from trailing whitespace and uniform indentation (F15).
+ */
 import ts from "typescript";
 import { languageVariantFor } from "./ast.ts";
 import { normalizeComment } from "../../../core/util/text.ts";

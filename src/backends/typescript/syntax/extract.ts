@@ -1,3 +1,8 @@
+/**
+ * Outline section body → items (design §3.3): the ONLY place structure (names, members,
+ * parameters, docs) is extracted. Base models built from real sources go through here too
+ * (source → render → print → parse), so edited and base models are extracted by the same code.
+ */
 import ts from "typescript";
 import type { Loc, Item, Diagnostic, ItemKind, ExportKind, Member, Param, MemberKind } from "../../../backend-api/model.ts";
 import { type Replacement, sliceWithReplacements, normalizeComment } from "../../../core/util/text.ts";
