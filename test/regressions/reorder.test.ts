@@ -111,5 +111,7 @@ describe("F1: property", () => {
       }),
       { numRuns: 300, seed: 1 },
     );
-  });
+    // Since N1 most of these cases apply instead of being refused at plan time as duplicate
+    // names, and each apply builds a TypeScript program: about 200 ms each.
+  }, 180_000);
 });

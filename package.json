@@ -1,6 +1,6 @@
 {
   "name": "husk-refactor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Restructure JavaScript and TypeScript codebases by editing a compact outline of the code: move, rename and reorder declarations and files, with imports rewired automatically. Built for AI coding agents and humans.",
   "keywords": [
     "refactoring",
