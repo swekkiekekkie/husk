@@ -9,6 +9,7 @@ All notable changes to husk are documented here. The format follows [Keep a Chan
 - A section that was out of date but held no edits blocked every plan (`stale-section`). It is left out now, until `husk outline` refreshes it.
 - A comment written in an outline between two declarations was ignored, and erased by the next refresh. It is refused now, like any edit husk can't apply.
 - Moving the first declaration of a file below a file header comment, when the file still used it, failed with `internal-edit-conflict`.
+- An import husk added to a file that had none used no file extension, even where the project's other imports have one and its module resolution requires it.
 
 ## [0.2.1] - 2026-12-17
 

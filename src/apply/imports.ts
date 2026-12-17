@@ -82,11 +82,27 @@ export function specifierFor(ws: Workspace, fromFile: string, target: string, hi
   return candidates[0]!;
 }
 
-/** The extension style of a file's existing relative imports (".js", ".ts" or none). */
+const RELATIVE_IMPORT = /from\s+["'](\.{1,2}\/[^"']+)["']/;
+const projectStyles = new WeakMap<Workspace, string | null>();
+
+/**
+ * The extension style of a file's existing relative imports (".js", ".ts" or none), or, for a file
+ * without any, of the project's: under `nodenext` an import without an extension doesn't resolve.
+ */
 function projectStyle(ws: Workspace, file: string): string | undefined {
-  if (!ws.exists(file)) return undefined;
-  const m = /from\s+["'](\.{1,2}\/[^"']+)["']/.exec(ws.read(file));
-  return m?.[1];
+  const own = ws.exists(file) ? RELATIVE_IMPORT.exec(ws.read(file))?.[1] : undefined;
+  if (own !== undefined) return own;
+  if (!projectStyles.has(ws)) {
+    const found = ws
+      .program()
+      .getSourceFiles()
+      .filter((f) => !f.isDeclarationFile && !f.fileName.includes("/node_modules/"))
+      // As written by the project, not by an earlier phase of this apply.
+      .map((f) => RELATIVE_IMPORT.exec(ws.original(ws.rel(f.fileName)) ?? f.text)?.[1])
+      .find((spec) => spec !== undefined);
+    projectStyles.set(ws, found ?? null);
+  }
+  return projectStyles.get(ws) ?? undefined;
 }
 
 interface ImportState {

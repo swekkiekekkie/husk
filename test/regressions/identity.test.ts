@@ -149,10 +149,23 @@ test("found while using husk on itself (N4): moving the first declaration below 
   const p = project({
     "id.ts": lines("/**", " * Header.", " */", "", "/** Doc. */", "export type Id = string;", "", "export function nid(): Id {", '  return "x";', "}"),
     "m.ts": lines('import type { Id } from "./id.ts";', "export interface M {", "  id: Id;", "}"),
+    "tsconfig.json": '{ "compilerOptions": { "module": "nodenext", "moduleResolution": "nodenext", "allowImportingTsExtensions": true, "noEmit": true, "strict": true } }',
   });
   await p.refresh();
   p.edit((t) => t.replace("/** Doc. */\nexport type Id = string;\n", "").replace(/\/\/ @file m\.ts (#\S+)/, "// @file x/m2.ts [was m.ts] $1").replace("export interface M {", "/** Doc. */\nexport type Id = string;\nexport interface M {"));
   expect(errorCodes(await p.apply({ verify: "full" }))).toEqual([]);
-  expect(p.read("id.ts")).toBe(lines("/**", " * Header.", " */", "", 'import type { Id } from "./x/m2";', "", "export function nid(): Id {", '  return "x";', "}"));
+  expect(p.read("id.ts")).toBe(lines("/**", " * Header.", " */", "", 'import type { Id } from "./x/m2.ts";', "", "export function nid(): Id {", '  return "x";', "}"));
   expect(p.read("x/m2.ts")).toBe(lines("/** Doc. */", "export type Id = string;", "", "export interface M {", "  id: Id;", "}"));
+});
+
+test("found while using husk on itself (N4): a new import in a file without imports follows the project's extension style", async () => {
+  const p = project({
+    "id.ts": lines("export type Id = string;", "export function nid(): Id {", '  return "x";', "}"),
+    "m.ts": lines('import type { Id } from "./id.ts";', "export interface M {", "  id: Id;", "}"),
+    "tsconfig.json": '{ "compilerOptions": { "module": "nodenext", "moduleResolution": "nodenext", "allowImportingTsExtensions": true, "noEmit": true, "strict": true } }',
+  });
+  await p.refresh();
+  p.edit((t) => t.replace("export type Id = string;\n", "").replace("export interface M {", "export type Id = string;\nexport interface M {"));
+  expect(errorCodes(await p.apply({ verify: "full" }))).toEqual([]);
+  expect(p.read("id.ts")).toContain('import type { Id } from "./m.ts";');
 });
