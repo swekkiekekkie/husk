@@ -1,2 +1,3 @@
-src/a.ts error not-utf8: src/a.ts is not valid UTF-8, so husk cannot rewrite it without corrupting it; nothing was written
-  fix: convert the file to UTF-8 first, or leave it and what it uses unchanged
+src/a.ts warning unreadable-file: src/a.ts is not valid UTF-8, so husk shows no outline for it and won't change it
+husk/outline.husk:3:1 error unreadable-file: husk can't outline src/a.ts (it is not valid UTF-8), so its section can't be edited
+  fix: restore the section as `husk outline` wrote it, and make the change in the code

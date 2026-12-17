@@ -10,7 +10,7 @@ import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Diagnostic, Section } from "../model.ts";
-import { sectionsEquivalent } from "../model-compare.ts";
+import { diff } from "../diff/diff.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { bodyHash, joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
 import { checkOutlineFiles, present } from "../project/boundary.ts";
@@ -78,9 +78,10 @@ export function findPendingEdits(
   cfg: HuskConfig,
   existing: Map<string, string>,
   base: BaseSection[],
-): { pending: PendingSection[]; broken: string[]; diagnostics: Diagnostic[] } {
+): { pending: PendingSection[]; sections: Section[]; broken: string[]; diagnostics: Diagnostic[] } {
   const byPath = new Map(base.map((s) => [s.path, s]));
   const pending: PendingSection[] = [];
+  const sections: Section[] = [];
   const broken: string[] = [];
   const diagnostics: Diagnostic[] = [];
   for (const [file, text] of existing) {
@@ -92,13 +93,14 @@ export function findPendingEdits(
       diagnostics.push(...errors);
       continue;
     }
+    sections.push(...parsed.sections);
     parsed.sections.forEach((s, i) => {
       const raw = parsed.raw[i]!;
       const state = sectionState(s, raw, byPath.get(s.wasPath ?? s.path));
       if (state !== "untouched") pending.push({ outlineFile, section: s, raw, ...(state === "pending" ? {} : state) });
     });
   }
-  return { pending, broken, diagnostics };
+  return { pending, sections, broken, diagnostics };
 }
 
 /**
@@ -111,11 +113,11 @@ export function findPendingEdits(
  */
 function sectionState(s: Section, raw: string, b: BaseSection | undefined): "untouched" | "pending" | { conflict: string } {
   if (s.hash === null) return b ? { conflict: "has edits for a new file, and that file exists by now" } : "pending";
-  if (b && s.hash === b.hash) return s.wasPath || !sectionsEquivalent(s, b) ? "pending" : "untouched";
-
+  // Edited means the body hash doesn't match (06 §6.1): as husk printed it, or already exactly
+  // what it would print now. v1 sections have no body hash, so only the latter.
   const now = bodyHash(raw);
-  // As husk printed it, or already exactly what it would print now. v1 sections only have the latter.
   if (!s.wasPath && (s.bodyHash === now || (b !== undefined && bodyHash(b.printed) === now))) return "untouched";
+  if (b && s.hash === b.hash) return "pending";
   const cause = b ? "its source or the outline options changed" : "its source file is gone or no longer included";
   if (!s.bodyHash && !s.wasPath) return { conflict: `was written by husk 0.1.0, so husk cannot tell whether it has edits, and ${cause}` };
   return { conflict: `has edits, and ${cause}` };
@@ -142,6 +144,8 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
   }
 
   let pending: PendingSection[] = [];
+  /** Sections left out of the outlines that a pending move takes a declaration from (F14). */
+  const withheld = new Set<string>();
   if (!opts.force) {
     const found = findPendingEdits(cfg, existing, base.sections);
     if (found.broken.length > 0) {
@@ -155,6 +159,11 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
       return result;
     }
     pending = found.pending;
+    // Adding such a section back would show the moved declaration in two places.
+    if (pending.length > 0) {
+      const shown = new Set(found.sections.flatMap((s) => [s.path, s.wasPath ?? s.path]));
+      for (const op of diff(base.sections, found.sections).ops) if (op.op === "move" && !shown.has(op.file)) withheld.add(op.file);
+    }
   }
 
   // Pending sections stand in for the base sections they edit.
@@ -177,7 +186,7 @@ export async function runOutline(cfg: HuskConfig, opts: OutlineOptions = {}): Pr
     placed.add(section.path);
   }
   const entries: LayoutEntry[] = [
-    ...base.sections.filter((s) => !replaced.has(s.path)).map((s) => ({ path: s.path, text: s.printed })),
+    ...base.sections.filter((s) => !replaced.has(s.path) && !withheld.has(s.path)).map((s) => ({ path: s.path, text: s.printed })),
     ...pending.map((p) => ({ path: p.section.path, text: p.raw })),
   ];
   const desired = outlineFiles(cfg, entries);

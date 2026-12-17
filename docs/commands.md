@@ -54,7 +54,7 @@ husk outline [--check] [--force] [--json]
 Generates outlines for all source files, or refreshes them.
 
 - Sections that hold **edits not yet applied** are kept exactly as they are; everything else is regenerated. An edited section whose source changed or disappeared is kept too, and reported as `section-conflict`, because its edits can no longer be applied as they are. See [stale sections](outline-format.md#stale-sections).
-- The `postOutline` [hook](configuration.md#hooks) runs when outline files changed.
+- The `postOutline` [hook](configuration.md#hooks) runs when outline files changed (by `husk outline` or `husk reset`, not by `husk apply`).
 - If an outline file can't be read (it has syntax errors), `husk outline` stops, because it can't tell which sections hold edits. Fix the errors (`husk plan` lists them) or use `--force`.
 
 | Option | |

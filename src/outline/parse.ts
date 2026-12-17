@@ -7,7 +7,7 @@
  */
 import ts from "typescript";
 import type { Diagnostic, ExportKind, Item, ItemKind, Loc, Member, MemberKind, Param, Section } from "../model.ts";
-import { lineCol, sliceWithReplacements, type Replacement } from "../util/text.ts";
+import { lineCol, normalizeComment, sliceWithReplacements, type Replacement } from "../util/text.ts";
 import { prepass, type Marker } from "./prepass.ts";
 import { bindingIdentifiers, exportKindOf, functionGroupEnd, getDoc, hasModifier, parseErrors, parseSource, unwrapExpr } from "./syntax.ts";
 
@@ -18,8 +18,21 @@ export interface ParseResult {
   diagnostics: Diagnostic[];
 }
 
-const HEADER_RE = /^\/\/ @file\s+(\S+)(?:\s+\[was\s+(\S+)\])?(?:\s+#([0-9a-f]+)(?:\.([0-9a-f]+))?)?\s*$/;
-const REEXPORTS_PREFIX = "// @reexports ";
+/** A header path: bare, or quoted as a JSON string when it has whitespace, brackets, quotes or `#` (06 §4). */
+const PATH = String.raw`(?:"(?:[^"\\]|\\.)*"|[^\s"\[\]#]\S*)`;
+const HEADER_RE = new RegExp(String.raw`^\/\/ @file\s+(${PATH})(?:\s+\[was\s+(${PATH})\])?(?:\s+#([0-9a-f]+)(?:\.([0-9a-f]+))?)?\s*$`);
+
+function unquote(p: string): string | undefined {
+  if (!p.startsWith('"')) return p;
+  try {
+    const v: unknown = JSON.parse(p);
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const REEXPORTS_PREFIX = /^\/\/ @(?:reexports|wiring) /;
+const UNREADABLE_PREFIX = "// @unreadable ";
 
 /** Parse one `.husk` file. `fileName` is used for diagnostics and locations. */
 export function parseOutline(fileName: string, text: string): ParseResult {
@@ -62,27 +75,32 @@ export function parseOutline(fileName: string, text: string): ParseResult {
     const headerLine = lines[h]!;
     const loc: Loc = { file: fileName, line: h + 1, col: 1 };
     const m = HEADER_RE.exec(headerLine.trimEnd());
-    if (!m) {
+    const path = m ? unquote(m[1]!) : undefined;
+    const wasPath = m?.[2] ? unquote(m[2]) : undefined;
+    if (!m || path === undefined || (m[2] && wasPath === undefined)) {
       diagnostics.push({
         severity: "error",
         code: "bad-section-header",
         message: `malformed section header: ${headerLine.trim()}`,
         ...loc,
-        fix: "write it as `// @file <path> #<hash>`, `// @file <path> [was <oldPath>] #<hash>`, or `// @file <path>` for a new file",
+        fix: 'write it as `// @file <path> #<hash>`, `// @file <path> [was <oldPath>] #<hash>`, or `// @file <path>` for a new file; put a path with spaces in double quotes: `// @file "src/my file.ts"`',
       });
       return;
     }
     let bodyLine = h + 1;
     const reexports: string[] = [];
-    while (bodyLine < lines.length && lines[bodyLine]!.startsWith(REEXPORTS_PREFIX)) {
-      reexports.push(...lines[bodyLine]!.slice(REEXPORTS_PREFIX.length).split("; ").map((x) => x.trim()).filter(Boolean));
-      bodyLine++;
+    let problem: string | undefined;
+    for (; bodyLine < lines.length; bodyLine++) {
+      const line = lines[bodyLine]!.replace(/\r$/, "");
+      const prefix = REEXPORTS_PREFIX.exec(line)?.[0];
+      if (prefix) reexports.push(...line.slice(prefix.length).split("; ").map((x) => x.trim()).filter(Boolean));
+      else if (line.startsWith(UNREADABLE_PREFIX)) problem = line.slice(UNREADABLE_PREFIX.length).trim();
+      else break;
     }
     const endLine = headerIdx[k + 1] ?? lines.length;
     const bodyStart = lineStarts[bodyLine] ?? text.length;
     const bodyEnd = endLine < lines.length ? lineStarts[endLine]! : text.length;
     const body = text.slice(bodyStart, bodyEnd);
-    const path = m[1]!;
 
     const at = (offset: number): Loc => {
       const lc = lineCol(body, offset);
@@ -92,7 +110,8 @@ export function parseOutline(fileName: string, text: string): ParseResult {
     const { items, diagnostics: d } = parseSectionBody(path, body, at);
     diagnostics.push(...d);
     const section: Section = { path, hash: m[3] ?? null, reexports, items, loc };
-    if (m[2]) section.wasPath = m[2];
+    if (wasPath !== undefined) section.wasPath = wasPath;
+    if (problem !== undefined) section.problem = problem;
     if (m[4]) section.bodyHash = m[4];
     sections.push(section);
     raw.push(text.slice(lineStarts[h]!, bodyEnd).replace(/\s+$/, ""));
@@ -195,10 +214,22 @@ class Extractor {
     return getDoc(this.sf, node)?.text ?? null;
   }
 
-  /** Full span of a node including its doc comment. */
-  private fullSpan(node: ts.Node): Span {
-    const d = getDoc(this.sf, node);
-    return { start: d ? d.start : node.getStart(this.sf), end: node.end };
+  /**
+   * A member's span with everything that travels with it when members are reordered: its doc,
+   * the comments directly above it, and comments on its last line. The comments, which can only
+   * move with it, are returned too (06 §6.1).
+   */
+  private memberSpan(node: ts.Node): { span: Span; comments: string[] } {
+    const text = this.sf.text;
+    const siblings: readonly ts.Node[] = (node.parent as { members?: ts.NodeArray<ts.Node> }).members ?? [];
+    const prev = siblings[siblings.indexOf(node) - 1];
+    const prevTrailing = new Set((prev ? (ts.getTrailingCommentRanges(text, prev.end) ?? []) : []).map((r) => r.pos));
+    const doc = getDoc(this.sf, node);
+    const leading = (ts.getLeadingCommentRanges(text, node.pos) ?? []).filter((r) => !prevTrailing.has(r.pos) && r.pos !== doc?.start);
+    const trailing = ts.getTrailingCommentRanges(text, node.end) ?? [];
+    const start = Math.min(leading[0]?.pos ?? Infinity, doc?.start ?? Infinity, node.getStart(this.sf));
+    const end = trailing.length > 0 ? trailing[trailing.length - 1]!.end : node.end;
+    return { span: { start, end }, comments: [...leading, ...trailing].map((r) => normalizeComment(this.slice(r.pos, r.end))) };
   }
 
   items(): Item[] {
@@ -310,8 +341,9 @@ class Extractor {
             text: this.slice(m.getStart(this.sf), m.end),
             loc: this.at(m.getStart(this.sf)),
             ...this.memberWas(m.name),
+            ...this.comments(this.memberSpan(m).comments),
           },
-          span: this.fullSpan(m),
+          span: this.memberSpan(m).span,
         })),
       );
       return item;
@@ -342,6 +374,10 @@ class Extractor {
     return this.base("stmt", s, [], "no");
   }
 
+  private comments(list: string[]): { comments?: string } {
+    return list.length > 0 ? { comments: list.join("\n\0") } : {};
+  }
+
   private memberWas(nameNode: ts.Node | undefined): { was?: string } {
     const w = this.wasAt(nameNode);
     return w === undefined ? {} : { was: w };
@@ -364,16 +400,19 @@ class Extractor {
   /** Group consecutive same-key signatures (overloads) into one member. */
   private pushMember(out: Array<{ member: Member; span: Span; textStart: number }>, node: ts.Node, m: Omit<Member, "text" | "loc">, groupable: boolean): void {
     const prev = out[out.length - 1];
-    const span = this.fullSpan(node);
+    const { span, comments } = this.memberSpan(node);
     if (groupable && prev && prev.member.kind === m.kind && prev.member.name === m.name && prev.member.static === m.static) {
       prev.member.params.push(...m.params);
       if (m.was !== undefined && prev.member.was === undefined) prev.member.was = m.was;
       prev.span.end = span.end;
       prev.member.text = this.slice(prev.textStart, node.end);
+      // Comments above a later signature are part of the text now; those after it are not.
+      const after = (ts.getTrailingCommentRanges(this.sf.text, node.end) ?? []).map((r) => normalizeComment(this.slice(r.pos, r.end)));
+      Object.assign(prev.member, this.comments([...(prev.member.comments?.split("\n\0") ?? []), ...after]));
       return;
     }
     const start = node.getStart(this.sf);
-    out.push({ member: { ...m, text: this.slice(start, node.end), loc: this.at(start) }, span, textStart: start });
+    out.push({ member: { ...m, ...this.comments(comments), text: this.slice(start, node.end), loc: this.at(start) }, span, textStart: start });
   }
 
   private classMembers(members: ts.NodeArray<ts.ClassElement>): Array<{ member: Member; span: Span }> {

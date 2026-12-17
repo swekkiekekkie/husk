@@ -14,16 +14,17 @@ function indentAt(text: string, pos: number): string {
   return m ? m[0] : "";
 }
 
-/** Re-indent a JSDoc block so its continuation lines align under `indent`. */
+/**
+ * Re-indent a JSDoc block under `indent`. The indentation its continuation lines share is
+ * replaced; what they have beyond it (an example in the doc, say) is kept.
+ */
 export function reindentDoc(doc: string, indent: string): string {
-  const lines = doc.split("\n");
-  return lines
-    .map((l, i) => {
-      if (i === 0) return l.trimStart();
-      const t = l.trimStart();
-      return t.startsWith("*") ? `${indent} ${t}` : `${indent}   ${t}`;
-    })
-    .join("\n");
+  const [first = "", ...rest] = doc.split(/\r\n?|\n/);
+  const filled = rest.filter((l) => l.trim() !== "");
+  const common = filled.length > 0 ? Math.min(...filled.map((l) => /^[ \t]*/.exec(l)![0].length)) : 0;
+  // A `*` continuation lines up under the first `*` of `/**`.
+  const pad = filled.some((l) => l.slice(common).startsWith("*")) ? " " : "   ";
+  return [first.trimStart(), ...rest.map((l) => (l.trim() === "" ? "" : `${indent}${pad}${l.slice(common).trimEnd()}`))].join("\n");
 }
 
 /** Edits that replace, add or remove the doc comment of `node`. */

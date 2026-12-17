@@ -12,7 +12,7 @@
 import type { Diagnostic, Item, Section } from "../model.ts";
 import { addRename, firstDifference, type RenameMap } from "../diff/tokens.ts";
 import type { Op } from "../plan/plan.ts";
-import { normalizeWs } from "../util/text.ts";
+import { normalizeComment } from "../util/text.ts";
 
 /** Phases whose edits may change what an outline shows of a declaration, beyond the plan. */
 const DERIVING = new Set(["file", "rename", "move", "export"]);
@@ -66,6 +66,7 @@ export function checkClosure(input: ClosureInput): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const [path, want] of intended) {
     if (!input.changed.has(path) && !touched.has(path)) continue;
+    if (want.problem !== undefined) continue; // no outline to compare with (06 §4); the write boundary judges its bytes
     const got = input.outline(path);
     const why = got ? mismatch(path, want, got, renames, input) : "the file is missing";
     if (why) {
@@ -111,7 +112,7 @@ function contentDifference(a: Item, b: Item, path: string, renames: RenameMap): 
     const olds = renames.get(w);
     return olds && olds.size === 1 ? [...olds][0]! : w;
   };
-  const words = (t: string | null) => (t === null ? null : normalizeWs(t).replace(/[\p{L}$_#][\p{L}\p{N}$_]*/gu, old));
+  const words = (t: string | null) => (t === null ? null : normalizeComment(t).replace(/[\p{L}$_#][\p{L}\p{N}$_]*/gu, old));
   if (words(a.doc) !== words(b.doc)) return "its doc would differ";
   const d = firstDifference(a.text, b.text, path, renames, { ignoreExport: true });
   if (d) return `its code would read \`${d.edited}\` where the outline has \`${d.base}\``;
@@ -121,6 +122,7 @@ function contentDifference(a: Item, b: Item, path: string, renames: RenameMap): 
     const am = a.members[k]!;
     const bm = b.members[k]!;
     if (words(am.doc) !== words(bm.doc)) return `the doc of ${am.name || am.kind} would differ`;
+    if ((am.comments ?? "") !== (bm.comments ?? "")) return `the comments of ${am.name || am.kind} would differ`;
     if (params(am) !== params(bm)) return `the parameters of ${am.name || am.kind} would differ`;
   }
   return null;

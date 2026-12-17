@@ -12,6 +12,10 @@ All notable changes to husk are documented here. The format follows [Keep a Chan
 - Renaming a declaration, member or parameter whose name is also a keyword (`get`, `type`, `delete`, …) was refused as an unsupported edit.
 - A rewritten file lost its executable bit, and lines husk added to a CRLF file used LF. A byte order mark could end up after an added import.
 - A source file that is a link was replaced by a copy, leaving the file it points to unchanged. That is now refused.
+- Outline edits went unnoticed, and could be erased by the next refresh or apply: text after `${…}` in a template containing `//`, inside a regular expression, comments, and indentation inside a doc comment. Comment edits are refused now, and doc indentation is applied.
+- A file with a space in its path, a file that isn't UTF-8, or a line of code starting with `// @file` made `husk outline` fail for the whole project. Paths are quoted where needed, and a file husk can't outline gets an `// @unreadable` line.
+- A move out of a section you left out of the outline was undone by `husk outline`.
+- After `husk apply`, a `postApply` formatter left the outlines out of date, and `postOutline` ran without being asked for.
 
 ### Changed
 
@@ -19,6 +23,9 @@ All notable changes to husk are documented here. The format follows [Keep a Chan
 - A rename or move that would split declarations TypeScript treats as one symbol is refused (`merged-declaration`, `move-merged-declaration`). `duplicate-name` is gone.
 - `[was path:name~2]` names the second declaration of a name in a file.
 - `husk apply` refuses to edit files that aren't husk's source files, such as excluded tests that use a renamed name (`excluded-file`). `--allow-guarded`, a new flag for what husk refuses because it is rarely meant, allows it.
+- A section counts as edited whenever its text differs from what husk printed, whitespace included, and is then kept by `husk outline` like any other edit.
+- Comments next to a member move with it when members are reordered, and can't be edited in the outline.
+- `postOutline` no longer runs when `husk apply` regenerates the outlines.
 - Before writing, `husk apply` checks that outlining the result gives the edited outline (`closure-mismatch`), that a reorder only reorders and a doc edit only edits the doc (`unexplained-edit`), and that no file changed on disk in the meantime (`changed-during-apply`).
 
 ## [0.2.0] - 2026-12-17

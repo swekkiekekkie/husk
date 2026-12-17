@@ -33,11 +33,8 @@ husk doesn't detect these yet, so check the diff for them:
 - **Reordering enum members** without explicit values changes their values.
 - **Directives** such as `"use client"` can be reordered below code, where they stop working.
 - **Comments inside import and export lists** that husk rewrites are dropped.
-- **Some outline edits go unnoticed:** whitespace inside strings and doc comments, and text in some templates and regexes. Refreshing can revert them.
-- **A moved declaration can return to its section** when you deleted that whole section and run `husk outline`.
 - **A doc added to a declaration that shares its line** with the previous one doesn't attach to it.
 - **Parameters that trade names** (`f(a, b)` to `f(b, a)`) are read as two renames.
-- **A file path with a space,** or a verbatim line starting with `// @file`, fails `husk outline` for the whole project.
 
 ## FAQ
 

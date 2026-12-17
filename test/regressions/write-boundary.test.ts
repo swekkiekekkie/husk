@@ -178,17 +178,23 @@ describe("F10: files the engine reaches", () => {
 describe("F7: bytes", () => {
   const latin1 = Buffer.from("// caf\xe9\nexport function f() {}\n", "latin1");
 
+  test("a file that isn't UTF-8 has no outline, only the reason (N3)", async () => {
+    const p = project({ "a.ts": latin1 });
+    const r = await p.refresh();
+    expect(r.diagnostics.map((d) => d.code)).toEqual(["unreadable-file"]);
+    expect(p.outline()).toMatch(/\/\/ @file a\.ts #\S+\n\/\/ @unreadable it is not valid UTF-8\n/);
+  });
+
   test.each([
-    ["rename inside it", "a.ts", sub("function f(", "function g[was f](")],
-    ["rename the file", "a.ts", sub("// @file a.ts", "// @file c.ts [was a.ts]")],
-    ["doc edit in it", "a.ts", sub("export function f", "/** Doc. */\nexport function f")],
-    ["move out of it", "a.ts", (t: string) => `${t.replace("export function f() {}", "")}\n// @file c.ts\nexport function f() {}\n`],
-  ])("a file that isn't UTF-8: %s", async (_name, file, edit) => {
-    const p = project({ [file]: latin1 });
+    ["write into it", sub("// @unreadable it is not valid UTF-8", "// @unreadable it is not valid UTF-8\nexport function f() {}")],
+    ["rename the file", sub("// @file a.ts", "// @file c.ts [was a.ts]")],
+    ["remove the reason", sub("// @unreadable it is not valid UTF-8", "")],
+  ])("a file that isn't UTF-8 can't be edited in the outline: %s", async (_name, edit) => {
+    const p = project({ "a.ts": latin1 });
     await p.refresh();
     p.edit(edit);
-    expect(errorCodes(await p.apply())).toEqual(["not-utf8"]);
-    expect(p.bytes(file).equals(latin1)).toBe(true);
+    expect(errorCodes(await p.apply())).toEqual(["unreadable-file"]);
+    expect(p.bytes("a.ts").equals(latin1)).toBe(true);
     expect(existsSync(join(p.root, "c.ts"))).toBe(false);
   });
 

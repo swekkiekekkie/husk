@@ -1,1 +1,1 @@
-F7: a Latin-1 file (`caf\xe9`) is never rewritten. 0.1.0 replaced the byte with U+FFFD. Keep `before/src/a.ts` in Latin-1.
+F7: a Latin-1 file (`caf\xe9`) is never rewritten. 0.1.0 replaced the byte with U+FFFD. Since N3 it has no outline, only an `// @unreadable` line, and an edit in its section is refused at plan time. Keep `before/src/a.ts` in Latin-1.

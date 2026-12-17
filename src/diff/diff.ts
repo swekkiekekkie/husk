@@ -7,7 +7,7 @@
 import type { NodeId } from "../identity.ts";
 import type { Diagnostic, Item, Loc, Member, Param, Section } from "../model.ts";
 import { sortOps, stmtKey, type Op, type Plan } from "../plan/plan.ts";
-import { normalizeWs } from "../util/text.ts";
+import { normalizeComment, normalizeWs } from "../util/text.ts";
 import { addRename, firstDifference, mergeRenames, type RenameMap } from "./tokens.ts";
 
 interface BaseRef {
@@ -206,6 +206,18 @@ class Differ {
           s.loc,
           "run `husk outline`: it refreshes the section if it has no edits. If it reports section-conflict instead, note the edits, delete the section, run `husk outline` again and redo them",
         );
+        continue;
+      }
+      if (b.problem !== undefined || s.problem !== undefined) {
+        // Nothing to compare against (06 §4): the section must stay exactly as husk wrote it.
+        if (s.items.length > 0 || s.wasPath !== undefined || s.problem !== b.problem) {
+          this.error(
+            "unreadable-file",
+            `husk can't outline ${old} (${b.problem ?? s.problem}), so its section can't be edited`,
+            s.loc,
+            "restore the section as `husk outline` wrote it, and make the change in the code",
+          );
+        }
         continue;
       }
       if (this.shown.has(old)) {
@@ -709,6 +721,15 @@ class Differ {
       }
     }
     for (const [bm, em] of claimed) {
+      if ((bm.comments ?? "") !== (em.comments ?? "")) {
+        this.error(
+          "unsupported-edit",
+          `the comments of member ${owner}.${bm.name || bm.kind} changed; comments directly above a member or after it on its line move with it, but husk can't edit them`,
+          em.loc,
+          "restore the comments as they were, next to their member, and change them in the code",
+        );
+        continue;
+      }
       if (firstDifference(bm.text, em.text, path, local)) {
         this.error(
           "unsupported-edit",
@@ -804,14 +825,14 @@ export function memberKey(m: { name: string; kind: Member["kind"]; static: boole
 }
 
 /**
- * Whitespace-normalized doc text. With `renames`, names in REFERENCE positions of an edited doc
+ * Doc text as compared (06 §6.1): exactly, apart from uniform indentation and trailing whitespace. With `renames`, names in REFERENCE positions of an edited doc
  * (`{@link x}`, `{@linkcode x}`, `@param x`, `@see x`) map back to the old names: updating them
  * alongside a rename is not a doc edit, because the rename itself updates them. Prose is never
  * mapped, so a prose edit that happens to use a new name is still seen as a doc edit.
  */
 function normDoc(d: string | null, renames?: RenameMap): string | null {
   if (d === null) return null;
-  const n = normalizeWs(d);
+  const n = normalizeComment(d);
   if (!renames || renames.size === 0) return n;
   const back = (w: string) => {
     const olds = renames.get(w);

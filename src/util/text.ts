@@ -45,18 +45,17 @@ export function normalizeWs(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-export function toPosix(p: string): string {
-  return p.replace(/\\/g, "/");
+/**
+ * A comment as it is compared (06 §6.1): exactly, apart from trailing whitespace and the
+ * indentation all its continuation lines share, which moving it to another depth changes.
+ */
+export function normalizeComment(text: string): string {
+  const [first = "", ...rest] = text.split(/\r\n?|\n/).map((l) => l.trimEnd());
+  const indents = rest.filter((l) => l !== "").map((l) => /^[ \t]*/.exec(l)![0].length);
+  const common = indents.length > 0 ? Math.min(...indents) : 0;
+  return [first.trimStart(), ...rest.map((l) => l.slice(common))].join("\n");
 }
 
-/**
- * Whitespace-insensitive form of code: whitespace only matters between two word characters
- * (`a b` vs `ab`), so `{ … }` and `{…}` compare equal. Approximate: whitespace inside string
- * literals is normalized too. The diff stage (M2) compares token streams instead.
- */
-export function normalizeCode(text: string): string {
-  return text
-    .replace(/\s+/g, " ")
-    .replace(/ (?=[^\w$])|(?<=[^\w$]) /g, "")
-    .trim();
+export function toPosix(p: string): string {
+  return p.replace(/\\/g, "/");
 }

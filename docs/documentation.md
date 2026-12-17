@@ -74,8 +74,8 @@ husk can run commands after it changes files. Use them to rebuild generated docu
 
 | Hook | Runs after |
 |---|---|
-| `postApply` | `husk apply` has written its changes and regenerated the outlines |
-| `postOutline` | outline files were written or removed: by `husk outline`, `husk reset`, or `husk apply` regenerating them |
+| `postApply` | `husk apply` has written its changes. The outlines are regenerated after it, so a formatter it runs doesn't leave them out of date |
+| `postOutline` | `husk outline` or `husk reset` wrote or removed outline files (not when `husk apply` regenerates them) |
 
 A hook is a shell command, or an array of commands run in order, executed in the project root:
 

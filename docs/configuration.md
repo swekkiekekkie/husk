@@ -104,8 +104,8 @@ Shell commands that husk runs after it changes files. Each hook is a command, or
 
 | Hook | Runs after |
 |---|---|
-| `postApply` | `husk apply` has written its changes and regenerated the outlines |
-| `postOutline` | outline files were written or removed (`husk outline`, `husk reset`, or by `husk apply`) |
+| `postApply` | `husk apply` has written its changes. The outlines are regenerated after it, so a formatter it runs doesn't leave them out of date |
+| `postOutline` | `husk outline` or `husk reset` wrote or removed outline files. Not when `husk apply` regenerates them: husk runs no project hooks for a refresh it does by itself |
 
 - `{files}` in a command is replaced by the changed files, shell-quoted; they're also in `HUSK_FILES`, one per line. Don't put quotes around `{files}`: that undoes husk's quoting. If a file name contains shell syntax (quotes, `;`, `&`, `|`, `<`, `>`, `$(`, `${`), a hook that uses `{files}` is skipped with a `hook-failed` warning; use `HUSK_FILES` for those.
 - Hooks run commands from the repository's config. Don't run husk on a repository you don't trust without reading them.

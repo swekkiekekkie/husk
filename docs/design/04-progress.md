@@ -2,6 +2,21 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-17 — N3: format v2, edit accounting, refresh (owner: "the code looks good", message 30; released as 0.2.1)
+
+- Owner (message 29): proceed to N3. The second hash and most of the refresh table were already in 0.2.0 (N0).
+- **Accounting (06 §6.1, F15).** The tokenizer now gives the scanner the context it lacks: `}` closing a `${` is rescanned as template text, `/` where an operand is expected as a regular expression. Comments are tokens, compared exactly apart from trailing whitespace and the indentation their continuation lines share (`normalizeComment`), and so are docs: a doc whose inner indentation changed is a doc edit, and `reindentDoc` keeps that indentation instead of flattening it.
+- **Comments next to members belong to the member**, as they already did for arrange: those directly above it and those on its last line leave the container's shell, travel with the member (`Member.comments`), and an edit to them is `unsupported-edit`. Before, moving a member without its comment was caught by the N2 closure check as a "husk bug".
+- **Edited means the body hash doesn't match.** `model-compare.ts` and `normalizeCode` are gone; with the source unchanged, a section is untouched only if its body is as husk printed it or as it would print it now.
+- **Refresh:** a section left out of the outlines isn't added back while a pending move takes a declaration out of it (F14; the plan is computed for this). After `apply`, `postApply` runs first and the outlines are regenerated after it (F17), and that refresh runs no `postOutline` hook (F20).
+- **Format:** paths with whitespace, brackets, quotes or `#` are JSON-quoted in headers (F16). A file husk can't outline (not UTF-8, a line that reads as `// @file …`, or a render it can't read back) gets a header and a read-only `// @unreadable <reason>` line instead of failing the project (F21); editing that section is `unreadable-file`, and closure skips it. `// @wiring` is read like `// @reexports`.
+- **Gate:** property test over three files, five kinds of section edit and six kinds of project change, two refreshes each: every section whose body hash says it was edited survives byte for byte (120 runs). Checked against a deliberately broken refresh, which it rejects.
+- **Decisions for the review:**
+  - **A whitespace-only edit is an edit** now, as 06 §6.1 says: refresh keeps the section (it plans to nothing), and if its source then changes it becomes a `section-conflict`. Before, whitespace didn't count.
+  - **F21 is handled per file, not per item** as 06 §4 describes: the whole file goes read-only. Simpler, equally safe; per item can come with the frontend in N4.
+  - **Not done here, left to N4** (they belong to the frontend and registry): the per-language header comment token, and printing `@wiring` instead of `@reexports`. No `RENDER_VERSION` bump was needed: outlines of files that worked before print the same.
+- Also: the corpus runner now treats bug codes as failures at any severity (`internal-render` is a warning now) and knows the codes N1 and N2 added.
+
 ## 2026-12-17 — N2: closure, conservation for arrange and docs, write boundary (accepted by the owner in message 28, with the change below)
 
 - Owner (message 27): N1 accepted, commit and continue with N2.

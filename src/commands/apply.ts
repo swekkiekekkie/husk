@@ -166,9 +166,12 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     result.exitCode = EXIT.planErrors;
     return result;
   }
-  // The outlines now describe the new code: regenerate them (all edits are applied).
+  // Hooks first: a formatter changes the code the outlines must describe (F17).
+  result.diagnostics.push(...runHooks(cfg, "postApply", [...new Set([...result.written, ...result.renamed.map((r) => r.to)])].sort()));
+  // The outlines now describe the new code: regenerate them (all edits are applied). A refresh
+  // husk does by itself runs no project hooks (F20).
   try {
-    const o = await runOutline(cfg, { force: true });
+    const o = await runOutline(cfg, { force: true, hooks: false });
     result.diagnostics.push(...o.diagnostics);
   } catch (e) {
     result.diagnostics.push({
@@ -179,6 +182,5 @@ export async function runApply(cfg: HuskConfig, opts: ApplyOptions = {}): Promis
     });
     result.exitCode = EXIT.planErrors;
   }
-  result.diagnostics.push(...runHooks(cfg, "postApply", [...new Set([...result.written, ...result.renamed.map((r) => r.to)])].sort()));
   return result;
 }

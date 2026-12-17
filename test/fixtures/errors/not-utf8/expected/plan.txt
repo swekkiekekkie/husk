@@ -1,2 +1,4 @@
-husk plan: 1 op, 0 errors, 0 warnings
-  rename       src/a.ts:f → g
+husk plan: 0 ops, 1 error, 1 warning
+src/a.ts warning unreadable-file: src/a.ts is not valid UTF-8, so husk shows no outline for it and won't change it
+husk/outline.husk:3:1 error unreadable-file: husk can't outline src/a.ts (it is not valid UTF-8), so its section can't be edited
+  fix: restore the section as `husk outline` wrote it, and make the change in the code

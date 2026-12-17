@@ -17,6 +17,7 @@ Each message includes a `fix:` line with what to do. This page adds context.
 | `import-ignored` (warning) | An `import` line in an outline. | Remove it. husk manages imports. |
 | `reexport-in-body` | An `export … from` statement in an outline. | Remove it. Re-exports are listed in the read-only `// @reexports` line. |
 | `no-outlines` | There are no outline files. | Run `husk outline`. |
+| `unreadable-file` | A file isn't UTF-8, or a line of its code would read as one of husk's own (`// @file …`). Its section has no outline, only the reason; editing it is refused. | Make the change in the code. To get an outline, convert the file to UTF-8 or change that line. |
 | `outline-unreadable` | `husk outline` can't tell which sections hold edits, because an outline file has errors. | Fix the errors (see `husk plan`), or `husk outline --force` to discard edits. |
 
 ## Planning
@@ -91,4 +92,4 @@ See [Safety](safety.md#evaluation-order) for explanations and examples.
 
 ## Internal errors
 
-`internal-render`, `internal-edit-conflict`, `internal-lost-node`, `closure-mismatch` (the result wouldn't match the edited outline) and `unexplained-edit` (a reorder or doc edit would change more than it should) mean husk hit a bug or a syntax it doesn't support. Nothing is written. Please report them with the file or outline that triggers them.
+`internal-render` (a warning: the file is shown without an outline), `internal-edit-conflict`, `internal-lost-node`, `closure-mismatch` (the result wouldn't match the edited outline) and `unexplained-edit` (a reorder or doc edit would change more than it should) mean husk hit a bug or a syntax it doesn't support. Nothing is written. Please report them with the file or outline that triggers them.

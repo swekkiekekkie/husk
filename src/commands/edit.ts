@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Item, Member, Section } from "../model.ts";
 import { parseOutline } from "../outline/parse.ts";
+import { sectionHeader } from "../outline/print.ts";
 import { sectionHash } from "../outline/render.ts";
 import { checkOutlineFiles, newPathProblem } from "../project/boundary.ts";
 import type { HuskConfig } from "../project/config.ts";
@@ -210,7 +211,7 @@ export async function runMove(cfg: HuskConfig, spec: string, toPath: string, opt
     const file = findSection(doc, t.path).file;
     const lines = doc.files.get(file)!;
     while (lines.length > 0 && lines[lines.length - 1]!.trim() === "") lines.pop();
-    lines.push("", `// @file ${toPath}`, ...blocks.flatMap((b, i) => (i > 0 && (b.length > 1 || blocks[i - 1]!.length > 1) ? ["", ...b] : b)), "");
+    lines.push("", sectionHeader({ path: toPath }), ...blocks.flatMap((b, i) => (i > 0 && (b.length > 1 || blocks[i - 1]!.length > 1) ? ["", ...b] : b)), "");
   } else {
     let at = target.endLine;
     if (opts.after) at = findItem(doc, toPath, opts.after).end;

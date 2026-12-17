@@ -18,10 +18,22 @@ export interface PrintableSection {
   wasPath?: string;
   reexports: string[];
   items: PrintableItem[];
+  problem?: string;
 }
 
-function sectionHeader(s: PrintableSection): string {
-  return `// @file ${s.path}${s.wasPath ? ` [was ${s.wasPath}]` : ""}`;
+/** Lines that start like these are husk's own: a line of code that does would split or corrupt a section (F21). */
+export const RESERVED_LINE = /^\/\/ @(file|reexports|wiring|unreadable)\b/;
+
+/**
+ * A path as written in a header (06 §4): in double quotes, JSON-escaped, when it has whitespace,
+ * brackets, quotes or `#`, which would otherwise end it or read as the next part of the header.
+ */
+export function headerPath(path: string): string {
+  return /[\s[\]"#\\]/u.test(path) ? JSON.stringify(path) : path;
+}
+
+export function sectionHeader(s: { path: string; wasPath?: string | undefined }): string {
+  return `// @file ${headerPath(s.path)}${s.wasPath ? ` [was ${headerPath(s.wasPath)}]` : ""}`;
 }
 
 const HEADER_HASHES = /[ \t]+#[0-9a-f]+(\.[0-9a-f]+)?[ \t]*$/;
@@ -40,7 +52,8 @@ export function bodyHash(sectionText: string): string {
 export function printSection(s: PrintableSection): string {
   const header = sectionHeader(s);
   const lines = [header];
-  if (s.reexports.length > 0) lines.push(`// @reexports ${s.reexports.join("; ")}`);
+  if (s.problem !== undefined) lines.push(`// @unreadable ${s.problem.replace(/\s+/g, " ")}`);
+  else if (s.reexports.length > 0) lines.push(`// @reexports ${s.reexports.join("; ")}`);
   const blocks = s.items.map((it) => (it.doc ? `${it.doc}\n${it.text}` : it.text));
   let body = "";
   blocks.forEach((b, i) => {

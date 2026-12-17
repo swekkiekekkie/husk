@@ -1,6 +1,6 @@
 /** Holes an adversarial review found in the first version of the N0 fixes, by finding. */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runInit } from "../../src/commands/init.ts";
@@ -151,7 +151,10 @@ describe("F9", () => {
     await p.refresh();
     const file = "husk/a.ts.husk";
     p.write(file, sub("// @file a.ts", "// @file b$(touch${IFS}INJECTED).ts [was a.ts]")(p.read(file)));
-    const r = await p.apply();
+    const applied = await p.apply();
+    // apply's own refresh runs no hooks (F20): postOutline runs on the next `husk outline`.
+    if (hook === "postOutline") rmSync(join(p.root, "husk"), { recursive: true });
+    const r = hook === "postOutline" ? await p.refresh(true) : applied;
     expect(existsSync(join(p.root, "INJECTED"))).toBe(false);
     expect(r.diagnostics.map((d) => d.code)).toContain("hook-failed");
   });

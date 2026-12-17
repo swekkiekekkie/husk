@@ -108,7 +108,8 @@ describe("husk outline", () => {
   });
 
   test.each([
-    ["a whitespace-only change is not an edit", (t: string) => t.replace("{…}", "{ … }"), false],
+    // 06 §6.1: edited means the body hash doesn't match, nothing subtler. It plans to no ops.
+    ["a whitespace-only change is an edit (it plans to nothing)", (t: string) => t.replace("{…}", "{ … }"), true],
     ["a doc edit is an edit", (t: string) => t.replace("/** Get. */", "/** Fetch. */"), true],
     ["moving a declaration between sections is an edit", (t: string) => t.replace("export interface User { id: string }\n", "").replace("// @file src/user/service.ts", "export interface User { id: string }\n// @file src/user/service.ts"), true],
     ["a new file section is an edit", (t: string) => `${t}\n// @file src/user/repo.ts\n`, true],
@@ -120,7 +121,7 @@ describe("husk outline", () => {
     const r = await runOutline(p.cfg);
     expect(r.exitCode).toBe(EXIT.ok);
     expect(r.kept.length > 0).toBe(kept);
-    if (kept) expect(p.read("husk/outline.husk")).toContain(edited.includes("Fetch") ? "/** Fetch. */" : "// @file src/user");
+    if (kept) expect(p.read("husk/outline.husk")).toContain(edited.includes("Fetch") ? "/** Fetch. */" : edited.includes("{ … }") ? "{ … }" : "// @file src/user");
   });
 
   test("a stale section that was edited is kept and reported (0.1.0 discarded the edit)", async () => {

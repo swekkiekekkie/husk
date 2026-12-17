@@ -57,6 +57,11 @@ export interface Member {
   params: Param[][];
   /** Outline text of the member (all its signatures), without its own doc comment. */
   text: string;
+  /**
+   * Comments that move with the member: directly above it (apart from its doc) and on its last
+   * line, normalized and joined by "\n\0".
+   */
+  comments?: string;
   was?: string;
   loc?: Loc;
 }
@@ -106,6 +111,11 @@ export interface Section {
   bodyHash?: string;
   /** `[was <oldPath>]` on the section header. */
   wasPath?: string;
+  /**
+   * Why husk can't outline this file, if it can't (06 §4): the section is then a header and a
+   * read-only `// @unreadable` line, and can't be edited.
+   */
+  problem?: string;
   /** Read-only summary of re-exports (`export … from`), one entry per statement, normalized. */
   reexports: string[];
   items: Item[];

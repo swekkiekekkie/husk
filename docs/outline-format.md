@@ -27,8 +27,9 @@ export function getUser(id: string): User {…}
 export interface User { id: string; email: string }
 ```
 
-- **`// @file <path> #<source>.<body>`** starts a section. The path is relative to the project root. The first hash identifies the version of the file the section was generated from. The second covers the section as husk printed it, so husk can tell whether it was edited. Keep both as they are.
-- **`// @reexports …`** (optional, read-only) summarizes the file's `export … from` statements. husk keeps re-exports up to date itself, so don't edit this line.
+- **`// @file <path> #<source>.<body>`** starts a section. The path is relative to the project root; a path with spaces, brackets, quotes or `#` is written in double quotes: `// @file "src/my file.ts" #…`. The first hash identifies the version of the file the section was generated from. The second covers the section as husk printed it, so husk can tell whether it was edited. Keep both as they are.
+- **`// @reexports …`** (optional, read-only) summarizes the file's `export … from` statements. husk keeps re-exports up to date itself, so don't edit this line. husk also reads it spelled `// @wiring`.
+- **`// @unreadable <reason>`** takes the place of the code for a file husk can't outline: one that isn't UTF-8, or has a line that would read as one of husk's own (`// @file …`). Its section can't be edited (`unreadable-file`); the rest of the project is outlined as usual.
 - Which `.husk` file a section is in doesn't matter. husk reads all outline files together, so you can cut and paste sections between them freely. File names only describe what husk put there:
   - `src/api.dir.husk` is a directory (`src/api.1.dir.husk`, `src/api.2.dir.husk`, … when split);
   - `src/big.ts.husk` is one file;
@@ -146,7 +147,8 @@ husk restructures code. It doesn't write it. These edits are refused with an exp
 - adding or removing declarations, members or parameters;
 - splitting `const a = 1, b = 2` into two statements;
 - changing, adding or moving top-level statements (`app.use(router);`), which keep their place;
-- editing the `// @reexports` line.
+- editing the `// @reexports` line;
+- editing comments inside a declaration, or comments next to a member (those move with it when you reorder members).
 
 `import` lines you write in an outline are ignored, with a warning.
 
@@ -154,11 +156,15 @@ husk restructures code. It doesn't write it. These edits are refused with an exp
 
 If a source file changes after its outline was generated (you edited the code, or pulled), its section's hash no longer matches, and husk refuses edits in it (`stale-section`). Run `husk outline`:
 
+A section counts as **edited** when its text differs from what husk printed, as the second hash records: any change, even one that plans to nothing, like extra whitespace.
+
 | | Section untouched | Section edited |
 |---|---|---|
 | Source unchanged | nothing to do | kept, and planned |
 | Source or outline options changed | regenerated | kept, `section-conflict` |
 | Source gone or excluded | removed | kept, `section-conflict` |
+
+A section you left out of the outline isn't added back while a pending edit moves a declaration out of that file.
 
 To resolve a conflict, note your edits, delete that section from the outline, run `husk outline`, and redo them in the fresh section. `husk reset` regenerates every section at once, discarding all edits.
 

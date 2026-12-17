@@ -59,7 +59,8 @@ const REFUSALS = new Set([
   "move-mutable-binding", "move-jsx-target", "verify-failed",
 ]);
 /** Codes that mean husk itself is wrong. */
-const BUGS = new Set(["internal-render", "internal-edit-conflict", "syntax", "was-misplaced", "malformed-was", "bad-section-header", "write-failed"]);
+/** husk bugs, at any severity (`internal-render` is a warning since N3: the file is shown without an outline). */
+const BUGS = new Set(["internal-render", "internal-edit-conflict", "internal-lost-node", "closure-mismatch", "unexplained-edit", "syntax", "was-misplaced", "malformed-was", "bad-section-header", "write-failed"]);
 
 function fetchRepo(r: Repo): string {
   const dir = join(CACHE, r.name);
@@ -220,7 +221,7 @@ async function monkey(r: Repo, src: string, seed: number, nOps: number, baseline
     if (done.length === 0) return { kind: "skipped", detail: "no ops", ops: done };
 
     const { plan } = await runPlan(cfg);
-    const bad = (ds: Diagnostic[]) => ds.filter((d) => d.severity === "error" && (BUGS.has(d.code) || !REFUSALS.has(d.code)) && d.code !== "risk-not-accepted");
+    const bad = (ds: Diagnostic[]) => ds.filter((d) => (BUGS.has(d.code) || (d.severity === "error" && !REFUSALS.has(d.code))) && d.code !== "risk-not-accepted");
     const planBugs = bad(plan.diagnostics);
     if (planBugs.length > 0) return { kind: "FAIL", detail: `plan: ${planBugs.map(formatDiagnostic).join("; ")}`, ops: done };
     if (plan.diagnostics.some((d) => d.severity === "error")) return { kind: "refused", detail: `plan: ${[...new Set(plan.diagnostics.filter((d) => d.severity === "error").map((d) => d.code))].join(",")}`, ops: done };
@@ -268,7 +269,7 @@ for (const r of repos) {
   const cfg = config(root, r);
   const o = await runOutline(cfg);
   const files = (await scanSources(cfg)).length;
-  const internal = o.diagnostics.filter((d) => d.severity === "error");
+  const internal = o.diagnostics.filter((d) => d.severity === "error" || BUGS.has(d.code));
   const p = await runPlan(cfg);
   const outlineBytes = [...(await readOutlines(cfg)).values()].reduce((n, t) => n + t.length, 0);
   const sourceBytes = (await scanSources(cfg)).reduce((n, f) => n + readFileSync(join(root, f), "utf8").length, 0);
