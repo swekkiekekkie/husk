@@ -32,11 +32,12 @@ import { parseSource } from "../backends/typescript/syntax/ast.ts";
 import { memberRef } from "../core/plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../core/plan/plan.ts";
 import { ArrangeError, ConservationError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
-import { DeclEditError, docEditProblem, docEdits, exportEdits } from "./decledit.ts";
+import { DeclEditError, exportEdits } from "./decledit.ts";
 import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
 import { resolveSpecifier, specifierFor } from "./imports.ts";
 import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
+import { docEdits, docEditProblem } from "../backends/typescript/syntax/docs.ts";
 
 export interface ApplyReport {
   diagnostics: Diagnostic[];

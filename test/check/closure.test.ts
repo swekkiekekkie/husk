@@ -69,7 +69,7 @@ describe("closure allows", () => {
 });
 
 describe("conservation for docs (06 §9.3)", async () => {
-  const { docEditProblem, docEdits } = await import("../../src/apply/decledit.ts");
+  const { docEditProblem, docEdits } = await import("../../src/backends/typescript/syntax/docs.ts");
   const { parseSource } = await import("../../src/backends/typescript/syntax/ast.ts");
   const text = "const a = 1;\n/** Old. */\nexport function f() {}\n";
   const sf = parseSource("a.ts", text);
