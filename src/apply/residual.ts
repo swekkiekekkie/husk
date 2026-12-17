@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
-import type { Diagnostic } from "../core/model/model.ts";
+import type { Diagnostic } from "../backend-api/model.ts";
 import type { Workspace } from "../engine/workspace.ts";
 import { parseSource } from "../backends/typescript/syntax/ast.ts";
 import type { Plan } from "../core/plan/plan.ts";

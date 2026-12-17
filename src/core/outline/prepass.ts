@@ -7,7 +7,7 @@
  * comments and template literals are skipped by using the real TS scanner.
  */
 import ts from "typescript";
-import type { Diagnostic } from "../model/model.ts";
+import type { Diagnostic } from "../../backend-api/model.ts";
 import { languageVariantFor } from "../../backends/typescript/syntax/ast.ts";
 
 export interface Marker {

@@ -2,7 +2,7 @@
  * Doc-comment and export-modifier edits on a declaration (design §7.2 phase 5).
  */
 import ts from "typescript";
-import type { ExportKind } from "../core/model/model.ts";
+import type { ExportKind } from "../backend-api/model.ts";
 import { type TextEdit } from "../engine/workspace.ts";
 
 export class DeclEditError extends Error {}

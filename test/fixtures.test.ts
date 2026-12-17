@@ -34,7 +34,7 @@ import { runOutline } from "../src/commands/outline.ts";
 import { runPlan } from "../src/commands/plan.ts";
 import { Workspace } from "../src/engine/workspace.ts";
 import { addRename, firstDifference, type RenameMap } from "../src/core/diff/compare.ts";
-import type { Section } from "../src/core/model/model.ts";
+import type { Section } from "../src/backend-api/model.ts";
 import { normalizeWs } from "../src/core/util/text.ts";
 import { parseOutline } from "../src/core/outline/parse.ts";
 import { formatDiagnostic, formatPlan } from "../src/core/plan/format.ts";

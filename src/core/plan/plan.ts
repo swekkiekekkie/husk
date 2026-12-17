@@ -7,8 +7,8 @@
  * `reorderMembers`, which show the FINAL arrangement with final paths and names. `move.to` is a
  * final path.
  */
-import type { NodeId } from "../model/identity.ts";
-import type { Diagnostic, ExportKind } from "../model/model.ts";
+import type { Diagnostic, ExportKind } from "../../backend-api/model.ts";
+import type { NodeId } from "../../backend-api/model.ts";
 
 export type Op =
   | { op: "renameFile"; from: string; to: string }

@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { diff } from "../../src/core/diff/diff.ts";
-import type { Section } from "../../src/core/model/model.ts";
+import type { Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { printOutlineFile } from "../../src/core/outline/print.ts";
 import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";

@@ -26,7 +26,7 @@ import { EditError, runMove, runRename, runReorder } from "../../src/commands/ed
 import { readOutlines, runOutline } from "../../src/commands/outline.ts";
 import { runPlan } from "../../src/commands/plan.ts";
 import { Workspace } from "../../src/engine/workspace.ts";
-import type { Diagnostic, Section } from "../../src/core/model/model.ts";
+import type { Diagnostic, Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { formatDiagnostic } from "../../src/core/plan/format.ts";
 import { resolveConfig, type HuskConfig } from "../../src/core/project/config.ts";

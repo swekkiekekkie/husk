@@ -6,7 +6,7 @@ import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeId } from "../model/identity.ts";
-import type { Diagnostic, Section } from "../model/model.ts";
+import type { Diagnostic, Section } from "../../backend-api/model.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { printSection, RESERVED_LINE } from "../outline/print.ts";
 import { renderSource, type RenderOptions } from "../../backends/typescript/syntax/render.ts";

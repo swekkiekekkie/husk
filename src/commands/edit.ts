@@ -7,7 +7,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Item, Member, Section } from "../core/model/model.ts";
+import type { Item, Member, Section } from "../backend-api/model.ts";
 import { parseOutline } from "../core/outline/parse.ts";
 import { sectionHeader } from "../core/outline/print.ts";
 import { sectionHash } from "../backends/typescript/syntax/render.ts";

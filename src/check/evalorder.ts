@@ -14,7 +14,7 @@
  *   R4 eval-side-effect-moved an effectful item now runs in another module         → warning (crossModule)
  */
 import ts from "typescript";
-import type { Diagnostic } from "../core/model/model.ts";
+import type { Diagnostic } from "../backend-api/model.ts";
 import { bindingNames, functionGroupEnd, hasModifier, parseSource } from "../backends/typescript/syntax/ast.ts";
 
 export type EvalClass = "inert" | "lazy" | "effectful";

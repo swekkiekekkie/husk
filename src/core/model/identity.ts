@@ -5,8 +5,7 @@
  * which is all a stateless plan needs. Names are for display.
  */
 
-/** `src/a.ts#3f9c1a7e:2` (the third item), `src/a.ts#3f9c1a7e:2.1` (its second member). */
-export type NodeId = string;
+import type { NodeId } from "../../backend-api/model.ts";
 
 export interface ParsedNodeId {
   path: string;

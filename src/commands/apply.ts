@@ -1,7 +1,7 @@
 /**
  * `husk apply [--dry-run] [--force]` (design §7, §8).
  */
-import type { Diagnostic } from "../core/model/model.ts";
+import type { Diagnostic } from "../backend-api/model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";
 import { ChangedOnDiskError, guardDirty, guardIndex, keepForm, writeChanges, WriteFailedError } from "../apply/commit.ts";

@@ -7,7 +7,7 @@
 import { isUtf8 } from "node:buffer";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, posix, relative } from "node:path";
-import type { Diagnostic } from "../model/model.ts";
+import type { Diagnostic } from "../../backend-api/model.ts";
 import { toPosix } from "../util/text.ts";
 import { CONFIG_FILE, type HuskConfig } from "../project/config.ts";
 import { isSourcePath } from "../project/scan.ts";

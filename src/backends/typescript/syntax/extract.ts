@@ -1,5 +1,5 @@
 import ts from "typescript";
-import type { Loc, Item, Diagnostic, ItemKind, ExportKind, Member, Param, MemberKind } from "../../../core/model/model.ts";
+import type { Loc, Item, Diagnostic, ItemKind, ExportKind, Member, Param, MemberKind } from "../../../backend-api/model.ts";
 import { type Replacement, sliceWithReplacements, normalizeComment } from "../../../core/util/text.ts";
 import { prepass, type Marker } from "../../../core/outline/prepass.ts";
 import { parseSource, parseErrors, getDoc, hasModifier, functionGroupEnd, exportKindOf, bindingIdentifiers, unwrapExpr } from "./ast.ts";

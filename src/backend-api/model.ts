@@ -3,7 +3,6 @@
  * No TypeScript compiler objects live in here, so models can be built, compared and
  * serialized freely (see docs/02-technical-design.md §2).
  */
-import type { NodeId } from "./identity.ts";
 
 export type ItemKind =
   | "function"
@@ -135,3 +134,6 @@ export interface Diagnostic {
   /** A concrete instruction for how to fix it, written for LLMs and humans alike. */
   fix?: string;
 }
+
+/** `src/a.ts#3f9c1a7e:2` (the third item), `src/a.ts#3f9c1a7e:2.1` (its second member). */
+export type NodeId = string;

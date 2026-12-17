@@ -11,7 +11,7 @@
  * on stdout stays clean. A failing hook is reported as a warning: husk's own work is already done.
  */
 import { spawnSync } from "node:child_process";
-import type { Diagnostic } from "../model/model.ts";
+import type { Diagnostic } from "../../backend-api/model.ts";
 import type { HuskConfig } from "./config.ts";
 
 export type HookName = "postApply" | "postOutline";

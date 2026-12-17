@@ -9,7 +9,7 @@ import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Diagnostic, Section } from "../core/model/model.ts";
+import type { Diagnostic, Section } from "../backend-api/model.ts";
 import { diff } from "../core/diff/diff.ts";
 import { parseOutline } from "../core/outline/parse.ts";
 import { bodyHash, joinOutlineFile, layoutSections, type LayoutEntry } from "../core/outline/print.ts";

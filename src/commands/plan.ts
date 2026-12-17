@@ -3,7 +3,7 @@
  * Parse-only: no TypeScript program is built, so this is fast enough for hooks and editors.
  */
 import { matchesGlob } from "node:path";
-import type { Diagnostic, Section } from "../core/model/model.ts";
+import type { Diagnostic, Section } from "../backend-api/model.ts";
 import { diff } from "../core/diff/diff.ts";
 import { parseOutline } from "../core/outline/parse.ts";
 import { hasErrors, type Plan } from "../core/plan/plan.ts";

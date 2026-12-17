@@ -5,7 +5,7 @@
  * built from real sources go through here too (source → render → print → parse), so edited
  * and base models are guaranteed to be extracted by the same code.
  */
-import type { Diagnostic, Loc, Section } from "../model/model.ts";
+import type { Diagnostic, Loc, Section } from "../../backend-api/model.ts";
 import { lineCol } from "../util/text.ts";
 import { bodyHash } from "./print.ts";
 import { parseSectionBody } from "../../backends/typescript/syntax/extract.ts";

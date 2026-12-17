@@ -5,7 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { afterEach } from "vitest";
 import { runApply, type ApplyOptions } from "../../src/commands/apply.ts";
 import { runOutline } from "../../src/commands/outline.ts";
-import type { Section } from "../../src/core/model/model.ts";
+import type { Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { normalizeWs } from "../../src/core/util/text.ts";
 import { resolveConfig } from "../../src/core/project/config.ts";

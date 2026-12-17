@@ -7,8 +7,8 @@
  * phase looks a declaration up by its name.
  */
 import ts from "typescript";
-import { itemIdOf, nodeId, parseNodeId, type NodeId } from "../core/model/identity.ts";
-import type { Diagnostic } from "../core/model/model.ts";
+import { itemIdOf, nodeId, parseNodeId } from "../core/model/identity.ts";
+import type { Diagnostic } from "../backend-api/model.ts";
 import {
   asContainer,
   bindingNodes,
@@ -38,6 +38,7 @@ import { resolveSpecifier, specifierFor } from "./imports.ts";
 import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 import { docEdits, docEditProblem } from "../backends/typescript/syntax/docs.ts";
+import type { NodeId } from "../backend-api/model.ts";
 
 export interface ApplyReport {
   diagnostics: Diagnostic[];

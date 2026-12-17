@@ -1,7 +1,7 @@
 /** Outline closure in apply (06 §9.2): the bugs it must stop, and the derived changes it must allow. */
 import { describe, expect, test } from "vitest";
 import { checkClosure } from "../../src/core/checks/closure.ts";
-import type { Section } from "../../src/core/model/model.ts";
+import type { Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { printOutlineFile } from "../../src/core/outline/print.ts";
 import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
