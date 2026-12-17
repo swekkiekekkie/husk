@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { analyzeModule, checkEvalOrder, tdzViolations, type ModuleSnapshot, type SafetyOptions } from "../../src/check/evalorder.ts";
+import { analyzeModule, checkEvalOrder, tdzViolations, type ModuleSnapshot } from "../../src/check/evalorder.ts";
+import type { SafetyOptions } from "../../src/core/project/config.ts";
 
 const cls = (t: string) => Object.fromEntries(analyzeModule("a.ts", t).items.map((i) => [i.key.startsWith("stmt:") ? "stmt" : i.key, i.cls]));
 const tdz = (t: string) => tdzViolations(analyzeModule("a.ts", t)).map((v) => `${v.item}<-${v.dep}${v.via ? ` via ${v.via}` : ""}`);

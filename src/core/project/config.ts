@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { defaultLayout, type LayoutMode, type LayoutOptions } from "../outline/print.ts";
-import type { Level, SafetyOptions } from "../../check/evalorder.ts";
 import type { RenderOptions } from "../../backend-api/syntax.ts";
 
 export interface HuskConfig {
@@ -142,3 +141,9 @@ function languageBlocks(raw: unknown): Map<string, Record<string, unknown>> {
 }
 
 export const defaultRenderOptions: RenderOptions = { maxInitChars: 60, maxStmtChars: 80 };
+export type Level = "warn" | "error" | "off";
+
+export interface SafetyOptions {
+  effectOrder: Level;
+  crossModule: Level;
+}

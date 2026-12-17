@@ -16,6 +16,7 @@
 import ts from "typescript";
 import type { Diagnostic } from "../backend-api/model.ts";
 import { bindingNames, functionGroupEnd, hasModifier, parseSource } from "../backends/typescript/syntax/ast.ts";
+import type { Level, SafetyOptions } from "../core/project/config.ts";
 
 export type EvalClass = "inert" | "lazy" | "effectful";
 
@@ -276,13 +277,6 @@ export function tdzViolations(m: ModuleFacts): Array<{ item: string; dep: string
 }
 
 const violationKey = (v: { item: string; dep: string; decl?: number }) => `${v.item}\0${v.dep}\0${v.decl ?? 0}`;
-
-export type Level = "warn" | "error" | "off";
-
-export interface SafetyOptions {
-  effectOrder: Level;
-  crossModule: Level;
-}
 
 export interface ModuleSnapshot {
   /** repo-relative path → text */

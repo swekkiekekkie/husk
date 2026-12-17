@@ -32,13 +32,13 @@ import { memberRef } from "../core/plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../core/plan/plan.ts";
 import { ArrangeError, ConservationError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
 import { DeclEditError, exportEdits } from "./decledit.ts";
-import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
+import { checkEvalOrder, type ModuleSnapshot } from "../check/evalorder.ts";
 import { resolveSpecifier, specifierFor } from "./imports.ts";
 import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 import { docEdits, docEditProblem } from "../backends/typescript/syntax/docs.ts";
 import type { NodeId } from "../backend-api/model.ts";
-import { defaultRenderOptions } from "../core/project/config.ts";
+import { defaultRenderOptions, type SafetyOptions } from "../core/project/config.ts";
 
 export interface ApplyReport {
   diagnostics: Diagnostic[];
