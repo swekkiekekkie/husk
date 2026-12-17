@@ -280,12 +280,14 @@ function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: A
     );
     for (const a of carried) ws.anchors.delete(a.id);
     const maps = new Map<string, EditMap>();
-    try {
-      for (const [file, edits] of r.edits) maps.set(file, ws.edit(file, edits));
-    } catch (e) {
-      if (!(e instanceof EditConflictError)) throw e;
-      fail("internal-edit-conflict", `husk computed overlapping edits for the moves (${e.message}); this is a husk bug, please report it`);
-      return report;
+    for (const [file, edits] of r.edits) {
+      try {
+        maps.set(file, ws.edit(file, edits));
+      } catch (e) {
+        if (!(e instanceof EditConflictError)) throw e;
+        fail("internal-edit-conflict", `husk computed overlapping edits for the moves in ${file} (${e.message}); this is a husk bug, please report it`, file);
+        return report;
+      }
     }
     for (const { id, t, rel } of carried) {
       const added = t.exportsAddedAt.filter((at) => at <= rel).length * "export ".length;

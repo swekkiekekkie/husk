@@ -643,5 +643,17 @@ export function computeMoves(ws: Workspace, requests: MoveRequest[]): MoveResult
 
   for (const [file, e] of editors) for (const ed of e.edits()) result.edits.set(file, [...(result.edits.get(file) ?? []), ed]);
   for (const [file, es] of raw) result.edits.set(file, [...(result.edits.get(file) ?? []), ...es]);
+  // A cut can reach back over the blank line before the declaration, to where a new import goes
+  // (a moved first declaration below a file header): the cut gives that blank line back and takes
+  // the one after the declaration instead.
+  for (const [file, list] of result.edits) {
+    const text = ws.read(file);
+    for (const ins of list.filter((e) => e.start === e.end)) {
+      const cut = list.find((c) => c.text === "" && c.start < ins.start && ins.start < c.end);
+      if (!cut) continue;
+      cut.start = ins.start;
+      if (text[cut.end] === "\n" && !list.some((e) => e !== cut && e.start <= cut.end + 1 && e.end > cut.end)) cut.end++;
+    }
+  }
   return result;
 }

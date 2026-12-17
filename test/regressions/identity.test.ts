@@ -144,3 +144,15 @@ test("moving a module augmentation is refused with a reason that fits", async ()
   expect(errorCodes(r)).toEqual(["cannot-move"]);
   expect(r.diagnostics[0]!.message).toContain("augmentation");
 });
+
+test("found while using husk on itself (N4): moving the first declaration below a file header, which the source still uses", async () => {
+  const p = project({
+    "id.ts": lines("/**", " * Header.", " */", "", "/** Doc. */", "export type Id = string;", "", "export function nid(): Id {", '  return "x";', "}"),
+    "m.ts": lines('import type { Id } from "./id.ts";', "export interface M {", "  id: Id;", "}"),
+  });
+  await p.refresh();
+  p.edit((t) => t.replace("/** Doc. */\nexport type Id = string;\n", "").replace(/\/\/ @file m\.ts (#\S+)/, "// @file x/m2.ts [was m.ts] $1").replace("export interface M {", "/** Doc. */\nexport type Id = string;\nexport interface M {"));
+  expect(errorCodes(await p.apply({ verify: "full" }))).toEqual([]);
+  expect(p.read("id.ts")).toBe(lines("/**", " * Header.", " */", "", 'import type { Id } from "./x/m2";', "", "export function nid(): Id {", '  return "x";', "}"));
+  expect(p.read("x/m2.ts")).toBe(lines("/** Doc. */", "export type Id = string;", "", "export interface M {", "  id: Id;", "}"));
+});
