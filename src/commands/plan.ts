@@ -3,14 +3,14 @@
  * Parse-only: no TypeScript program is built, so this is fast enough for hooks and editors.
  */
 import { matchesGlob } from "node:path";
-import type { Diagnostic, Section } from "../model.ts";
-import { diff } from "../diff/diff.ts";
-import { parseOutline } from "../outline/parse.ts";
-import { hasErrors, type Plan } from "../plan/plan.ts";
-import { buildBase } from "../project/base.ts";
-import { newPathProblem, unsafePath } from "../project/boundary.ts";
-import type { HuskConfig } from "../project/config.ts";
-import { scanSources } from "../project/scan.ts";
+import type { Diagnostic, Section } from "../core/model/model.ts";
+import { diff } from "../core/diff/diff.ts";
+import { parseOutline } from "../core/outline/parse.ts";
+import { hasErrors, type Plan } from "../core/plan/plan.ts";
+import { buildBase } from "../core/project/base.ts";
+import { newPathProblem, unsafePath } from "../core/write/boundary.ts";
+import type { HuskConfig } from "../core/project/config.ts";
+import { scanSources } from "../core/project/scan.ts";
 import { EXIT, readOutlines } from "./outline.ts";
 
 /** `pinnedFiles` (design §7.3): paths that carry meaning, e.g. framework route files. */

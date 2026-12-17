@@ -9,8 +9,8 @@ import { runInit } from "../../src/commands/init.ts";
 import { EXIT, runOutline } from "../../src/commands/outline.ts";
 import { runPlan } from "../../src/commands/plan.ts";
 import { runShow } from "../../src/commands/show.ts";
-import { formatPlan } from "../../src/plan/format.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import { formatPlan } from "../../src/core/plan/format.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -296,7 +296,7 @@ describe("release surface", () => {
     const schema = JSON.parse(readFileSync(join(root, "schema.json"), "utf8")) as { properties: Record<string, { properties?: Record<string, unknown> }> };
     for (const key of Object.keys(schema.properties)) expect(() => resolveConfig("/x", key === "$schema" ? { $schema: "x" } : {}), key).not.toThrow();
     // every top-level option the loader knows is in the schema, and vice versa
-    const loaderKeys = readFileSync(join(root, "src/project/config.ts"), "utf8").match(/const known = new Set\(\[([^\]]+)\]/)![1]!.match(/"([^"]+)"/g)!.map((k) => k.slice(1, -1));
+    const loaderKeys = readFileSync(join(root, "src/core/project/config.ts"), "utf8").match(/const known = new Set\(\[([^\]]+)\]/)![1]!.match(/"([^"]+)"/g)!.map((k) => k.slice(1, -1));
     expect(Object.keys(schema.properties).sort()).toEqual(loaderKeys.sort());
     expect(Object.keys(schema.properties.hooks!.properties!).sort()).toEqual(["postApply", "postOutline"]);
     expect(Object.keys(schema.properties.evalOrder!.properties!).sort()).toEqual(["crossModule", "effectOrder"]);

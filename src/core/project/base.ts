@@ -5,11 +5,11 @@
 import { isUtf8 } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { nodeId } from "../identity.ts";
-import type { Diagnostic, Section } from "../model.ts";
+import { nodeId } from "../model/identity.ts";
+import type { Diagnostic, Section } from "../model/model.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { printSection, RESERVED_LINE } from "../outline/print.ts";
-import { renderSource, type RenderOptions } from "../outline/render.ts";
+import { renderSource, type RenderOptions } from "../../backends/typescript/syntax/render.ts";
 
 export interface BaseSection extends Section {
   /** The printed outline text of this section (no trailing newline). */

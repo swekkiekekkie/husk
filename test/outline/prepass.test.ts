@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { prepass } from "../../src/outline/prepass.ts";
+import { prepass } from "../../src/core/outline/prepass.ts";
 
 const run = (text: string, path = "a.ts") => prepass(text, path);
 

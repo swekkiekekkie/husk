@@ -6,10 +6,10 @@
  * and base models are guaranteed to be extracted by the same code.
  */
 import ts from "typescript";
-import type { Diagnostic, ExportKind, Item, ItemKind, Loc, Member, MemberKind, Param, Section } from "../model.ts";
+import type { Diagnostic, ExportKind, Item, ItemKind, Loc, Member, MemberKind, Param, Section } from "../model/model.ts";
 import { lineCol, normalizeComment, sliceWithReplacements, type Replacement } from "../util/text.ts";
 import { prepass, type Marker } from "./prepass.ts";
-import { bindingIdentifiers, exportKindOf, functionGroupEnd, getDoc, hasModifier, parseErrors, parseSource, unwrapExpr } from "./syntax.ts";
+import { bindingIdentifiers, exportKindOf, functionGroupEnd, getDoc, hasModifier, parseErrors, parseSource, unwrapExpr } from "../../backends/typescript/syntax/ast.ts";
 
 export interface ParseResult {
   sections: Section[];

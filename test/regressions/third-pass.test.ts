@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runMove } from "../../src/commands/edit.ts";
 import { runOutline } from "../../src/commands/outline.ts";
 import { runPlan } from "../../src/commands/plan.ts";
-import { checkChanges } from "../../src/project/boundary.ts";
+import { checkChanges } from "../../src/core/write/boundary.ts";
 import { chain, errorCodes, lines, project, sub } from "./helpers.ts";
 
 const fault = vi.hoisted(() => ({ at: Infinity, calls: 0 }));

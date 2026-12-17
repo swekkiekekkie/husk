@@ -32,7 +32,7 @@ pnpm husk -- plan    # run the CLI from source
 | `src/outline/` | Rendering source to outlines, parsing outlines (`[was]` / `…` pre-pass), printing and layouts |
 | `src/diff/` | Edited outline + current code → plan (matching, comparisons, the consistency service) |
 | `src/apply/` | The engine: renames, moves and imports, reorders, docs/exports, writing, `--verify`, residual references |
-| `src/project/boundary.ts` | The write boundary: the one place that decides what husk may write |
+| `src/core/write/boundary.ts` | The write boundary: the one place that decides what husk may write |
 | `src/check/` | The evaluation-order safety model |
 | `src/engine/` | In-memory workspace over the TypeScript language service; node lookup |
 | `src/commands/`, `src/cli/` | Commands and the CLI |

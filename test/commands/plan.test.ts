@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { EXIT, runOutline } from "../../src/commands/outline.ts";
 import { runPlan } from "../../src/commands/plan.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {

@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
-import { toPosix } from "../util/text.ts";
+import { toPosix } from "../core/util/text.ts";
 
 export interface TextEdit {
   start: number;

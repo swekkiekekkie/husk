@@ -6,8 +6,8 @@ import { EditError, runMove, runRename, runReorder } from "../commands/edit.ts";
 import { runInit } from "../commands/init.ts";
 import { runPlan } from "../commands/plan.ts";
 import { runShow } from "../commands/show.ts";
-import { formatDiagnostic, formatPlan } from "../plan/format.ts";
-import { ConfigError, loadConfig } from "../project/config.ts";
+import { formatDiagnostic, formatPlan } from "../core/plan/format.ts";
+import { ConfigError, loadConfig } from "../core/project/config.ts";
 
 /** The installed version, read from package.json (two levels up from both src/cli and dist/cli). */
 export function version(): string {

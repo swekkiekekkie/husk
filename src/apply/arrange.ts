@@ -12,9 +12,9 @@
  * parsed, and must contain exactly the same nodes in exactly the requested order.
  */
 import ts from "typescript";
-import type { SourceOrigin } from "../model.ts";
-import { renderSource } from "../outline/render.ts";
-import { parseErrors, parseSource } from "../outline/syntax.ts";
+import type { SourceOrigin } from "../core/model/model.ts";
+import { renderSource } from "../backends/typescript/syntax/render.ts";
+import { parseErrors, parseSource } from "../backends/typescript/syntax/ast.ts";
 import { asContainer, containerMembers, memberGroups, statementAt } from "../engine/locate.ts";
 
 export class ArrangeError extends Error {}

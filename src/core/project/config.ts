@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { defaultLayout, type LayoutMode, type LayoutOptions } from "../outline/print.ts";
-import { defaultRenderOptions } from "../outline/render.ts";
-import type { Level, SafetyOptions } from "../check/evalorder.ts";
+import { defaultRenderOptions } from "../../backends/typescript/syntax/render.ts";
+import type { Level, SafetyOptions } from "../../check/evalorder.ts";
 
 export interface HuskConfig {
   /** Absolute project root (directory of husk.config.json, or cwd). */
@@ -21,7 +21,7 @@ export interface HuskConfig {
   strict: boolean;
   /** Globs of files whose path is meaningful (e.g. framework routes): never renamed, default export never moved out. */
   pinnedFiles: string[];
-  /** Shell commands run after husk changes files (see src/project/hooks.ts). */
+  /** Shell commands run after husk changes files (see src/core/project/hooks.ts). */
   hooks: { postApply: string[]; postOutline: string[] };
 }
 

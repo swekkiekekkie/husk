@@ -1,12 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { diff } from "../../src/diff/diff.ts";
-import type { Section } from "../../src/model.ts";
-import { parseOutline } from "../../src/outline/parse.ts";
-import { printOutlineFile } from "../../src/outline/print.ts";
-import { defaultRenderOptions } from "../../src/outline/render.ts";
-import { formatOp } from "../../src/plan/format.ts";
-import { baseSection } from "../../src/project/base.ts";
+import { diff } from "../../src/core/diff/diff.ts";
+import type { Section } from "../../src/core/model/model.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
+import { printOutlineFile } from "../../src/core/outline/print.ts";
+import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
+import { formatOp } from "../../src/core/plan/format.ts";
+import { baseSection } from "../../src/core/project/base.ts";
 
 function setup(files: Record<string, string>) {
   const base: Section[] = Object.entries(files).map(([p, t]) => baseSection(p, t, defaultRenderOptions).section);

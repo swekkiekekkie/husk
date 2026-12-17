@@ -10,7 +10,7 @@
  * TypeScript does not check whether the new name collides with something; husk does.
  */
 import ts from "typescript";
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import { nodeAt } from "../engine/locate.ts";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
 

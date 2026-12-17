@@ -9,8 +9,8 @@
  * qualifier, a parameter rename is carried to an implementation. Those are judged by the binding
  * check (N6). Arrange and docs never explain a difference.
  */
-import type { Diagnostic, Item, Section } from "../model.ts";
-import { addRename, firstDifference, type RenameMap } from "../diff/tokens.ts";
+import type { Diagnostic, Item, Section } from "../model/model.ts";
+import { addRename, firstDifference, type RenameMap } from "../diff/compare.ts";
 import type { Op } from "../plan/plan.ts";
 import { normalizeComment } from "../util/text.ts";
 

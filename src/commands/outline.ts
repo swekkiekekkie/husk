@@ -9,15 +9,15 @@ import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Diagnostic, Section } from "../model.ts";
-import { diff } from "../diff/diff.ts";
-import { parseOutline } from "../outline/parse.ts";
-import { bodyHash, joinOutlineFile, layoutSections, type LayoutEntry } from "../outline/print.ts";
-import { checkOutlineFiles, present } from "../project/boundary.ts";
-import { buildBase, type BaseSection } from "../project/base.ts";
-import type { HuskConfig } from "../project/config.ts";
-import { runHooks } from "../project/hooks.ts";
-import { scanOutlines, scanSources } from "../project/scan.ts";
+import type { Diagnostic, Section } from "../core/model/model.ts";
+import { diff } from "../core/diff/diff.ts";
+import { parseOutline } from "../core/outline/parse.ts";
+import { bodyHash, joinOutlineFile, layoutSections, type LayoutEntry } from "../core/outline/print.ts";
+import { checkOutlineFiles, present } from "../core/write/boundary.ts";
+import { buildBase, type BaseSection } from "../core/project/base.ts";
+import type { HuskConfig } from "../core/project/config.ts";
+import { runHooks } from "../core/project/hooks.ts";
+import { scanOutlines, scanSources } from "../core/project/scan.ts";
 
 export const EXIT = { ok: 0, planErrors: 1, stale: 2, verifyFailed: 3, usage: 4 } as const;
 

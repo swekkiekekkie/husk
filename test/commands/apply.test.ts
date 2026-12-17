@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runApply } from "../../src/commands/apply.ts";
 import { EXIT, runOutline } from "../../src/commands/outline.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -137,7 +137,7 @@ describe("cli", () => {
 
 describe("unified diff", () => {
   test("round-trips: applying the printed hunks to the old text gives the new text", async () => {
-    const { unifiedDiff } = await import("../../src/util/unidiff.ts");
+    const { unifiedDiff } = await import("../../src/core/util/unidiff.ts");
     const fc = (await import("fast-check")).default;
     const applyPatch = (before: string, patch: string): string => {
       const a = before.endsWith("\n") ? before.slice(0, -1).split("\n") : before === "" ? [] : before.split("\n");

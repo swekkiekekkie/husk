@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { printSection } from "../../src/outline/print.ts";
-import { renderSource, type RenderOptions } from "../../src/outline/render.ts";
+import { printSection } from "../../src/core/outline/print.ts";
+import { renderSource, type RenderOptions } from "../../src/backends/typescript/syntax/render.ts";
 
 /** Outline body (no header line) of a snippet. */
 function outline(src: string, path = "src/a.ts", opts?: Partial<RenderOptions>): string {

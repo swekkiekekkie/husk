@@ -4,8 +4,8 @@
 import { existsSync, lstatSync } from "node:fs";
 import { appendFile, chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { checkOutlineFiles, present, writeProblem } from "../project/boundary.ts";
-import { CONFIG_FILE, resolveConfig } from "../project/config.ts";
+import { checkOutlineFiles, present, writeProblem } from "../core/write/boundary.ts";
+import { CONFIG_FILE, resolveConfig } from "../core/project/config.ts";
 import { EditError } from "./edit.ts";
 import { runOutline } from "./outline.ts";
 

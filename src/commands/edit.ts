@@ -7,12 +7,12 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Item, Member, Section } from "../model.ts";
-import { parseOutline } from "../outline/parse.ts";
-import { sectionHeader } from "../outline/print.ts";
-import { sectionHash } from "../outline/render.ts";
-import { checkOutlineFiles, newPathProblem } from "../project/boundary.ts";
-import type { HuskConfig } from "../project/config.ts";
+import type { Item, Member, Section } from "../core/model/model.ts";
+import { parseOutline } from "../core/outline/parse.ts";
+import { sectionHeader } from "../core/outline/print.ts";
+import { sectionHash } from "../backends/typescript/syntax/render.ts";
+import { checkOutlineFiles, newPathProblem } from "../core/write/boundary.ts";
+import type { HuskConfig } from "../core/project/config.ts";
 import { readOutlines, replaceOutlineFiles, runOutline } from "./outline.ts";
 import { runPlan, type PlanResult } from "./plan.ts";
 

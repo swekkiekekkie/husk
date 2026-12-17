@@ -7,8 +7,8 @@
  * phase looks a declaration up by its name.
  */
 import ts from "typescript";
-import { itemIdOf, nodeId, parseNodeId, type NodeId } from "../identity.ts";
-import type { Diagnostic } from "../model.ts";
+import { itemIdOf, nodeId, parseNodeId, type NodeId } from "../core/model/identity.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import {
   asContainer,
   bindingNodes,
@@ -26,11 +26,11 @@ import {
   type TopLevel,
 } from "../engine/locate.ts";
 import { EditConflictError, type EditMap, type Workspace } from "../engine/workspace.ts";
-import { defaultRenderOptions } from "../outline/render.ts";
-import { baseSection } from "../project/base.ts";
-import { parseSource } from "../outline/syntax.ts";
-import { memberRef } from "../plan/format.ts";
-import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
+import { defaultRenderOptions } from "../backends/typescript/syntax/render.ts";
+import { baseSection } from "../core/project/base.ts";
+import { parseSource } from "../backends/typescript/syntax/ast.ts";
+import { memberRef } from "../core/plan/format.ts";
+import { hasErrors, type Op, type Plan } from "../core/plan/plan.ts";
 import { ArrangeError, ConservationError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
 import { DeclEditError, docEditProblem, docEdits, exportEdits } from "./decledit.ts";
 import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";

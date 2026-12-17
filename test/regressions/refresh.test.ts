@@ -4,9 +4,9 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { runOutline } from "../../src/commands/outline.ts";
-import { parseOutline } from "../../src/outline/parse.ts";
-import { bodyHash } from "../../src/outline/print.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
+import { bodyHash } from "../../src/core/outline/print.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 import { runPlan } from "../../src/commands/plan.ts";
 import { errorCodes, lines, project, sub } from "./helpers.ts";
 

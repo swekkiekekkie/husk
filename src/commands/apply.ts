@@ -1,21 +1,21 @@
 /**
  * `husk apply [--dry-run] [--force]` (design §7, §8).
  */
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";
 import { ChangedOnDiskError, guardDirty, guardIndex, keepForm, writeChanges, WriteFailedError } from "../apply/commit.ts";
 import { residualReferences } from "../apply/residual.ts";
 import { verifyTypes, type VerifyMode } from "../apply/verify.ts";
 import { Workspace } from "../engine/workspace.ts";
-import { checkClosure } from "../check/closure.ts";
-import { hasErrors, type Plan } from "../plan/plan.ts";
-import { baseSection } from "../project/base.ts";
-import { checkChanges, checkOutlineFiles, guardExcluded } from "../project/boundary.ts";
-import { runHooks } from "../project/hooks.ts";
-import type { HuskConfig } from "../project/config.ts";
-import { scanSources } from "../project/scan.ts";
-import { unifiedDiff } from "../util/unidiff.ts";
+import { checkClosure } from "../core/checks/closure.ts";
+import { hasErrors, type Plan } from "../core/plan/plan.ts";
+import { baseSection } from "../core/project/base.ts";
+import { checkChanges, checkOutlineFiles, guardExcluded } from "../core/write/boundary.ts";
+import { runHooks } from "../core/project/hooks.ts";
+import type { HuskConfig } from "../core/project/config.ts";
+import { scanSources } from "../core/project/scan.ts";
+import { unifiedDiff } from "../core/util/unidiff.ts";
 import { EXIT, readOutlines, runOutline } from "./outline.ts";
 import { runPlan } from "./plan.ts";
 

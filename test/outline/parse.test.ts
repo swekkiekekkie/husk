@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseOutline } from "../../src/outline/parse.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
 
 const parse = (body: string, header = "// @file src/a.ts #00000000") => parseOutline("x.husk", `// banner\n\n${header}\n${body}\n`);
 const codes = (r: ReturnType<typeof parse>) => r.diagnostics.map((d) => d.code);

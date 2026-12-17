@@ -4,7 +4,7 @@
  * or, with --verify=full, the whole project. Runs on the in-memory result, before writing.
  */
 import ts from "typescript";
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import { Workspace } from "../engine/workspace.ts";
 import { resolveSpecifier } from "./imports.ts";
 

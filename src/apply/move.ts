@@ -6,10 +6,10 @@
  * comments included); only imports, re-exports and `export` keywords are synthesized.
  */
 import ts from "typescript";
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import { itemAt, nodeAt } from "../engine/locate.ts";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
-import { attachedCommentStart, bindingIdentifiers, getDoc, hasModifier } from "../outline/syntax.ts";
+import { attachedCommentStart, bindingIdentifiers, getDoc, hasModifier } from "../backends/typescript/syntax/ast.ts";
 import { ImportEditor, resolveSpecifier, type Binding } from "./imports.ts";
 
 export interface MoveRequest {

@@ -6,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import type ts from "typescript";
 import { join } from "node:path";
 import { asContainer, findMembers, findTopLevel } from "../engine/locate.ts";
-import { getDoc, parseSource } from "../outline/syntax.ts";
-import type { HuskConfig } from "../project/config.ts";
+import { getDoc, parseSource } from "../backends/typescript/syntax/ast.ts";
+import type { HuskConfig } from "../core/project/config.ts";
 import { EditError, parseTarget } from "./edit.ts";
 
 export async function runShow(cfg: HuskConfig, spec: string): Promise<string> {

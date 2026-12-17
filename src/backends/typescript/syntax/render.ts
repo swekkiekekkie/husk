@@ -6,9 +6,9 @@
  * byte-identical to the source, including the author's formatting.
  */
 import ts from "typescript";
-import type { SourceOrigin } from "../model.ts";
-import { contentHash, sliceWithReplacements, type Replacement } from "../util/text.ts";
-import { declName, functionGroupEnd, getDoc, hasModifier, parseSource, bindingNames } from "./syntax.ts";
+import type { SourceOrigin } from "../../../core/model/model.ts";
+import { contentHash, sliceWithReplacements, type Replacement } from "../../../core/util/text.ts";
+import { declName, functionGroupEnd, getDoc, hasModifier, parseSource, bindingNames } from "./ast.ts";
 
 export interface RenderOptions {
   /** Initializers longer than this (or multi-line) are elided. */

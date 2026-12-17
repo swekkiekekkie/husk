@@ -26,11 +26,11 @@ import { EditError, runMove, runRename, runReorder } from "../../src/commands/ed
 import { readOutlines, runOutline } from "../../src/commands/outline.ts";
 import { runPlan } from "../../src/commands/plan.ts";
 import { Workspace } from "../../src/engine/workspace.ts";
-import type { Diagnostic, Section } from "../../src/model.ts";
-import { parseOutline } from "../../src/outline/parse.ts";
-import { formatDiagnostic } from "../../src/plan/format.ts";
-import { resolveConfig, type HuskConfig } from "../../src/project/config.ts";
-import { scanSources } from "../../src/project/scan.ts";
+import type { Diagnostic, Section } from "../../src/core/model/model.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
+import { formatDiagnostic } from "../../src/core/plan/format.ts";
+import { resolveConfig, type HuskConfig } from "../../src/core/project/config.ts";
+import { scanSources } from "../../src/core/project/scan.ts";
 
 interface Repo {
   name: string;

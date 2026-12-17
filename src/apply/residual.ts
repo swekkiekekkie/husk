@@ -9,10 +9,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import type { Workspace } from "../engine/workspace.ts";
-import { parseSource } from "../outline/syntax.ts";
-import type { Plan } from "../plan/plan.ts";
+import { parseSource } from "../backends/typescript/syntax/ast.ts";
+import type { Plan } from "../core/plan/plan.ts";
 
 const TEXT_EXT = /\.(md|mdx|json|jsonc|ya?ml|html?|txt|toml)$/i;
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next", ".turbo"]);

@@ -4,7 +4,7 @@
  * Mirrors the grouping rules of the outline (overload groups, hidden implementations).
  */
 import ts from "typescript";
-import { bindingIdentifiers, functionGroupEnd, hasModifier, unwrapExpr } from "../outline/syntax.ts";
+import { bindingIdentifiers, functionGroupEnd, hasModifier, unwrapExpr } from "../backends/typescript/syntax/ast.ts";
 
 export interface TopLevel {
   /** The statements making up the item (several for overload groups). */

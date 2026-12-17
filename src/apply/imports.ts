@@ -8,7 +8,7 @@
 import { posix } from "node:path";
 import ts from "typescript";
 import type { TextEdit, Workspace } from "../engine/workspace.ts";
-import { attachedCommentStart, prologueEnd } from "../outline/syntax.ts";
+import { attachedCommentStart, prologueEnd } from "../backends/typescript/syntax/ast.ts";
 
 export interface NamedBinding {
   /** Exported name. */

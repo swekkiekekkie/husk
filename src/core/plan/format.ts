@@ -1,4 +1,4 @@
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../model/model.ts";
 import { hasErrors, type Op, type Plan } from "./plan.ts";
 
 export function formatDiagnostic(d: Diagnostic): string {

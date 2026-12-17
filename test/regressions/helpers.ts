@@ -5,10 +5,10 @@ import { dirname, join, relative } from "node:path";
 import { afterEach } from "vitest";
 import { runApply, type ApplyOptions } from "../../src/commands/apply.ts";
 import { runOutline } from "../../src/commands/outline.ts";
-import type { Section } from "../../src/model.ts";
-import { parseOutline } from "../../src/outline/parse.ts";
-import { normalizeWs } from "../../src/util/text.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import type { Section } from "../../src/core/model/model.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
+import { normalizeWs } from "../../src/core/util/text.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {

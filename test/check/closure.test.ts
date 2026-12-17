@@ -1,12 +1,12 @@
 /** Outline closure in apply (06 §9.2): the bugs it must stop, and the derived changes it must allow. */
 import { describe, expect, test } from "vitest";
-import { checkClosure } from "../../src/check/closure.ts";
-import type { Section } from "../../src/model.ts";
-import { parseOutline } from "../../src/outline/parse.ts";
-import { printOutlineFile } from "../../src/outline/print.ts";
-import { defaultRenderOptions } from "../../src/outline/render.ts";
-import type { Op } from "../../src/plan/plan.ts";
-import { baseSection } from "../../src/project/base.ts";
+import { checkClosure } from "../../src/core/checks/closure.ts";
+import type { Section } from "../../src/core/model/model.ts";
+import { parseOutline } from "../../src/core/outline/parse.ts";
+import { printOutlineFile } from "../../src/core/outline/print.ts";
+import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
+import type { Op } from "../../src/core/plan/plan.ts";
+import { baseSection } from "../../src/core/project/base.ts";
 
 const source = 'export type Color = "r";\nexport const Color = { v: 1 };\nexport function f(a: number) {\n  return a;\n}\n';
 const outlineOf = (text: string): Section => baseSection("a.ts", text, defaultRenderOptions).section;
@@ -70,7 +70,7 @@ describe("closure allows", () => {
 
 describe("conservation for docs (06 §9.3)", async () => {
   const { docEditProblem, docEdits } = await import("../../src/apply/decledit.ts");
-  const { parseSource } = await import("../../src/outline/syntax.ts");
+  const { parseSource } = await import("../../src/backends/typescript/syntax/ast.ts");
   const text = "const a = 1;\n/** Old. */\nexport function f() {}\n";
   const sf = parseSource("a.ts", text);
   const node = sf.statements[1]!;

@@ -6,7 +6,7 @@
  * uniform indentation, so an edit to one is never silently lost (F15).
  */
 import ts from "typescript";
-import { languageVariantFor } from "../outline/syntax.ts";
+import { languageVariantFor } from "../../backends/typescript/syntax/ast.ts";
 import { normalizeComment } from "../util/text.ts";
 
 export interface Token {

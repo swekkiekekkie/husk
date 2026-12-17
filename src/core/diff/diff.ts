@@ -4,11 +4,11 @@
  * Pure: no TS program, no file system. Every refusal is a diagnostic with a location in the
  * outline and a concrete fix, because the main reader of these messages is an LLM.
  */
-import type { NodeId } from "../identity.ts";
-import type { Diagnostic, Item, Loc, Member, Param, Section } from "../model.ts";
+import type { NodeId } from "../model/identity.ts";
+import type { Diagnostic, Item, Loc, Member, Param, Section } from "../model/model.ts";
 import { sortOps, stmtKey, type Op, type Plan } from "../plan/plan.ts";
 import { normalizeComment, normalizeWs } from "../util/text.ts";
-import { addRename, firstDifference, mergeRenames, type RenameMap } from "./tokens.ts";
+import { addRename, firstDifference, mergeRenames, type RenameMap } from "./compare.ts";
 
 interface BaseRef {
   path: string;

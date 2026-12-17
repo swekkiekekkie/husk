@@ -4,10 +4,10 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, copyFileSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { Diagnostic } from "../model.ts";
+import type { Diagnostic } from "../core/model/model.ts";
 import type { Workspace } from "../engine/workspace.ts";
-import { present, unsafePath } from "../project/boundary.ts";
-import { toPosix } from "../util/text.ts";
+import { present, unsafePath } from "../core/write/boundary.ts";
+import { toPosix } from "../core/util/text.ts";
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });

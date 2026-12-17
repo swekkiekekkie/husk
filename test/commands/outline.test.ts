@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { EXIT, runOutline } from "../../src/commands/outline.ts";
-import { resolveConfig } from "../../src/project/config.ts";
+import { resolveConfig } from "../../src/core/project/config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
