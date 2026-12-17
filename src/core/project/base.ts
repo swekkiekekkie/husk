@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { nodeId } from "../model/identity.ts";
 import type { Diagnostic, Section } from "../../backend-api/model.ts";
 import { parseOutline } from "../outline/parse.ts";
-import { printSection, RESERVED_LINE } from "../outline/print.ts";
-import { renderSource } from "../../backends/typescript/syntax/render.ts";
+import { printSection, RESERVED_LINE, sectionHash } from "../outline/print.ts";
 import type { RenderOptions } from "../../backend-api/syntax.ts";
+import { frontendFor } from "./registry.ts";
 
 export interface BaseSection extends Section {
   /** The printed outline text of this section (no trailing newline). */
@@ -28,7 +28,9 @@ function unreadable(path: string, hash: string, problem: string): BaseSection {
  * says why, and can't be edited. `utf8` is false for a file whose bytes aren't valid UTF-8.
  */
 export function baseSection(path: string, sourceText: string, opts: RenderOptions, utf8 = true): { section: BaseSection; diagnostics: Diagnostic[] } {
-  const rendered = renderSource(path, sourceText, opts);
+  const frontend = frontendFor(path);
+  const file = frontend.render(path, sourceText, opts);
+  const rendered = { path, hash: sectionHash(sourceText, frontend.fingerprint(opts)), reexports: file.wiring, items: file.items };
   if (!utf8) {
     return { section: unreadable(path, rendered.hash, "it is not valid UTF-8"), diagnostics: [warning(path, "unreadable-file", `${path} is not valid UTF-8, so husk shows no outline for it and won't change it`)] };
   }

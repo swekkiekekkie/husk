@@ -36,6 +36,14 @@ export function sectionHeader(s: { path: string; wasPath?: string | undefined })
   return `// @file ${headerPath(s.path)}${s.wasPath ? ` [was ${headerPath(s.wasPath)}]` : ""}`;
 }
 
+/**
+ * The first hash of a header (06 §4): the source text and everything that influences how it
+ * renders, which the frontend's `fingerprint` sums up. If it changes, the section is stale.
+ */
+export function sectionHash(sourceText: string, fingerprint: string): string {
+  return contentHash(`${fingerprint}\0${sourceText}`);
+}
+
 const HEADER_HASHES = /[ \t]+#[0-9a-f]+(\.[0-9a-f]+)?[ \t]*$/;
 
 /**

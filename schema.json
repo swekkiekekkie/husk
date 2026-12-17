@@ -9,6 +9,25 @@
     "$schema": {
       "type": "string"
     },
+    "languages": {
+      "type": "object",
+      "description": "The languages of the project, one block each with that language's options. Without it the project is TypeScript and JavaScript, configured by the options below.",
+      "properties": {
+        "typescript": {
+          "type": "object",
+          "description": "TypeScript and JavaScript (.ts .tsx .mts .cts .js .jsx .mjs .cjs).",
+          "properties": {
+            "tsconfig": {
+              "type": "string",
+              "default": "tsconfig.json",
+              "description": "tsconfig used for module resolution, path aliases and JSX. Takes precedence over the top-level tsconfig."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "mode": {
       "enum": [
         "committed",

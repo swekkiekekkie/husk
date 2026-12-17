@@ -6,8 +6,9 @@
  * byte-identical to the source, including the author's formatting.
  */
 import ts from "typescript";
+import { sectionHash } from "../../../core/outline/print.ts";
 import type { SourceOrigin } from "../../../backend-api/model.ts";
-import { contentHash, sliceWithReplacements, type Replacement } from "../../../core/util/text.ts";
+import { sliceWithReplacements, type Replacement } from "../../../core/util/text.ts";
 import { declName, functionGroupEnd, getDoc, hasModifier, parseSource, bindingNames } from "./ast.ts";
 import type { RenderOptions, RenderedItem } from "../../../backend-api/syntax.ts";
 import { defaultRenderOptions } from "../../../core/project/config.ts";
@@ -18,9 +19,9 @@ import { defaultRenderOptions } from "../../../core/project/config.ts";
  */
 export const RENDER_VERSION = 1;
 
-/** Section hash: covers the source text AND everything that influences its rendering. */
-export function sectionHash(sourceText: string, opts: RenderOptions): string {
-  return contentHash(`${RENDER_VERSION}\0${opts.maxInitChars}\0${opts.maxStmtChars}\0${sourceText}`);
+/** What, besides the source, decides what `render` prints (06a `fingerprint`). */
+export function fingerprint(opts: RenderOptions): string {
+  return `${RENDER_VERSION}\0${opts.maxInitChars}\0${opts.maxStmtChars}`;
 }
 
 export interface RenderedSection {
@@ -36,7 +37,7 @@ const ELLIPSIS = "…";
 export function renderSource(path: string, text: string, opts: RenderOptions = defaultRenderOptions): RenderedSection {
   const sf = parseSource(path, text);
   const r = new Renderer(sf, opts);
-  return { path, hash: sectionHash(text, opts), reexports: r.reexports(), items: r.items() };
+  return { path, hash: sectionHash(text, fingerprint(opts)), reexports: r.reexports(), items: r.items() };
 }
 
 class Renderer {

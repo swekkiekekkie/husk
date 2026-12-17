@@ -7,6 +7,8 @@ import type { RenderOptions } from "../../backend-api/syntax.ts";
 export interface HuskConfig {
   /** Absolute project root (directory of husk.config.json, or cwd). */
   root: string;
+  /** Backends whose files husk reads (06 §11): the keys of `languages`, or `typescript`. */
+  languages: string[];
   tsconfig: string;
   include: string[];
   exclude: string[];
@@ -57,7 +59,7 @@ export function loadConfig(from: string): HuskConfig {
 }
 
 export function resolveConfig(root: string, raw: Record<string, unknown>): HuskConfig {
-  const known = new Set(["tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "pinnedFiles", "hooks", "$schema"]);
+  const known = new Set(["languages", "tsconfig", "include", "exclude", "mode", "outlineDir", "layout", "packed", "maxInitChars", "maxStmtChars", "evalOrder", "strict", "pinnedFiles", "hooks", "$schema"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) throw new ConfigError(`${CONFIG_FILE}: unknown option "${k}"`);
 
   const mode = raw.mode ?? "committed";
@@ -94,9 +96,12 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v as string[];
     throw new ConfigError(`${CONFIG_FILE}: "hooks.${k}" must be a command string or an array of command strings`);
   };
+  const languages = languageBlocks(raw.languages);
+  const tsOptions = languages.get("typescript") ?? {};
   return {
     root,
-    tsconfig: (raw.tsconfig as string | undefined) ?? "tsconfig.json",
+    languages: [...languages.keys()],
+    tsconfig: (tsOptions.tsconfig as string | undefined) ?? (raw.tsconfig as string | undefined) ?? "tsconfig.json",
     include: strings("include", ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]),
     exclude: [...DEFAULT_EXCLUDE, `${outlineDir}/**`, ...strings("exclude", [])],
     mode,
@@ -109,6 +114,31 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     pinnedFiles: strings("pinnedFiles", []),
     hooks: { postApply: hook("postApply"), postOutline: hook("postOutline") },
   };
+}
+
+/** Options each backend takes in its block under `languages`. */
+const LANGUAGE_OPTIONS: Record<string, Record<string, "string">> = { typescript: { tsconfig: "string" } };
+
+/**
+ * `languages` (06 §11): listed, never detected at run time, so upgrading husk doesn't add outlines.
+ * Without it the project is TypeScript, configured by the top-level options as before.
+ */
+function languageBlocks(raw: unknown): Map<string, Record<string, unknown>> {
+  if (raw === undefined) return new Map([["typescript", {}]]);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ConfigError(`${CONFIG_FILE}: "languages" must be an object with one entry per language, e.g. { "typescript": {} }`);
+  const out = new Map<string, Record<string, unknown>>();
+  for (const [id, block] of Object.entries(raw)) {
+    const options = LANGUAGE_OPTIONS[id];
+    if (!options) throw new ConfigError(`${CONFIG_FILE}: unknown language "${id}" in "languages" (known: ${Object.keys(LANGUAGE_OPTIONS).join(", ")})`);
+    if (typeof block !== "object" || block === null || Array.isArray(block)) throw new ConfigError(`${CONFIG_FILE}: "languages.${id}" must be an object`);
+    for (const [k, v] of Object.entries(block)) {
+      if (!(k in options)) throw new ConfigError(`${CONFIG_FILE}: unknown option "languages.${id}.${k}"`);
+      if (typeof v !== options[k]) throw new ConfigError(`${CONFIG_FILE}: "languages.${id}.${k}" must be a ${options[k]}`);
+    }
+    out.set(id, block as Record<string, unknown>);
+  }
+  if (out.size === 0) throw new ConfigError(`${CONFIG_FILE}: "languages" lists no language`);
+  return out;
 }
 
 export const defaultRenderOptions: RenderOptions = { maxInitChars: 60, maxStmtChars: 80 };

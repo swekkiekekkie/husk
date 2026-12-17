@@ -1,6 +1,7 @@
 /**
  * `husk init [--mode committed|ephemeral] [--layout …] [--hook]` (design §8).
  */
+import "../backends/index.ts";
 import { existsSync, lstatSync } from "node:fs";
 import { appendFile, chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

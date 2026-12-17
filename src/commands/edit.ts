@@ -5,12 +5,14 @@
  * report the resulting plan. Nothing is applied. One pipeline, and commands mix freely with
  * hand edits. Outlines are generated first when there are none.
  */
+import "../backends/index.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Item, Member, Section } from "../backend-api/model.ts";
 import { parseOutline } from "../core/outline/parse.ts";
 import { sectionHeader } from "../core/outline/print.ts";
-import { sectionHash } from "../backends/typescript/syntax/render.ts";
+import { sectionHash } from "../core/outline/print.ts";
+import { frontendFor } from "../core/project/registry.ts";
 import { checkOutlineFiles, newPathProblem } from "../core/write/boundary.ts";
 import type { HuskConfig } from "../core/project/config.ts";
 import { readOutlines, replaceOutlineFiles, runOutline } from "./outline.ts";
@@ -131,7 +133,7 @@ async function requireFresh(cfg: HuskConfig, section: Section): Promise<void> {
   } catch {
     source = undefined;
   }
-  if (source === undefined || sectionHash(source, cfg) !== section.hash) {
+  if (source === undefined || sectionHash(source, frontendFor(path).fingerprint(cfg)) !== section.hash) {
     throw new EditError(`the outline of ${path} is out of date; run \`husk outline\` and repeat the command (the outline was not edited)`);
   }
 }

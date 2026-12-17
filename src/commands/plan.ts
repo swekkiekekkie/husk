@@ -2,6 +2,7 @@
  * `husk plan`: diff the outlines on disk against the current sources (design §5).
  * Parse-only: no TypeScript program is built, so this is fast enough for hooks and editors.
  */
+import "../backends/index.ts";
 import { matchesGlob } from "node:path";
 import type { Diagnostic, Section } from "../backend-api/model.ts";
 import { diff } from "../core/diff/diff.ts";

@@ -2,6 +2,7 @@
  * `husk show <file>#<name>[.member]`: print the real source of one declaration. A cheap read for
  * LLMs that work from the outline and need one body (design §8).
  */
+import "../backends/index.ts";
 import { readFile } from "node:fs/promises";
 import type ts from "typescript";
 import { join } from "node:path";

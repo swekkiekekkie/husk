@@ -1,8 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
+import { lexerFor } from "../../src/backends/typescript/syntax/lexer.ts";
 import { prepass } from "../../src/core/outline/prepass.ts";
 
-const run = (text: string, path = "a.ts") => prepass(text, path);
+const run = (text: string, path = "a.ts") => prepass(text, lexerFor(path));
 
 describe("[was] markers", () => {
   test("on a declaration name and a parameter, offsets preserved", () => {

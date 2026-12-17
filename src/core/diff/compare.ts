@@ -5,7 +5,7 @@
  * closing bracket. Comments are tokens, compared exactly apart from trailing whitespace and
  * uniform indentation, so an edit to one is never silently lost (F15).
  */
-import { tokenize } from "../../backends/typescript/syntax/tokens.ts";
+import { frontendFor } from "../project/registry.ts";
 import type { Token } from "../../backend-api/syntax.ts";
 
 /** new name → set of old names it may stand for. */
@@ -38,8 +38,9 @@ export interface Difference {
 
 /** The first differing token pair, or null when the texts are equal modulo renames. */
 export function firstDifference(baseText: string, editedText: string, path: string, renames: RenameMap, opts: CompareOptions = {}): Difference | null {
-  let a = tokenize(baseText, path);
-  let b = tokenize(editedText, path);
+  const tokenize = (text: string) => frontendFor(path).tokenize(path, text);
+  let a = tokenize(baseText);
+  let b = tokenize(editedText);
   if (opts.ignoreExport) {
     const strip = (ts: Token[]) => {
       let i = 0;

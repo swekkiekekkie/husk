@@ -1,6 +1,7 @@
 /**
  * `husk apply [--dry-run] [--force]` (design §7, §8).
  */
+import "../backends/index.ts";
 import type { Diagnostic } from "../backend-api/model.ts";
 import { applyPlan } from "../apply/apply.ts";
 import { RISK_CODES } from "../check/evalorder.ts";

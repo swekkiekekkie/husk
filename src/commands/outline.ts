@@ -5,6 +5,7 @@
  * refreshed. That is what makes "stale section → run `husk outline` → redo the edit there"
  * workable while other sections hold pending edits.
  */
+import "../backends/index.ts";
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";

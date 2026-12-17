@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import "../backends/index.ts";
 import { parseArgs } from "node:util";
 import { EXIT, OutlineEncodingError, runOutline, type OutlineResult } from "../commands/outline.ts";
 import { runApply } from "../commands/apply.ts";

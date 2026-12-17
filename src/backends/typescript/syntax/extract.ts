@@ -2,13 +2,14 @@ import ts from "typescript";
 import type { Loc, Item, Diagnostic, ItemKind, ExportKind, Member, Param, MemberKind } from "../../../backend-api/model.ts";
 import { type Replacement, sliceWithReplacements, normalizeComment } from "../../../core/util/text.ts";
 import { prepass, type Marker } from "../../../core/outline/prepass.ts";
+import { lexerFor } from "./lexer.ts";
 import { parseSource, parseErrors, getDoc, hasModifier, functionGroupEnd, exportKindOf, bindingIdentifiers, unwrapExpr } from "./ast.ts";
 
 type Locate = (offset: number) => Loc;
 
 export function parseSectionBody(path: string, body: string, at: Locate): { items: Item[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
-  const pre = prepass(body, path);
+  const pre = prepass(body, lexerFor(path));
   for (const d of pre.diagnostics) {
     const { offset, ...rest } = d;
     diagnostics.push({ ...rest, ...at(offset) });

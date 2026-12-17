@@ -8,7 +8,7 @@
 import type { Diagnostic, Loc, Section } from "../../backend-api/model.ts";
 import { lineCol } from "../util/text.ts";
 import { bodyHash } from "./print.ts";
-import { parseSectionBody } from "../../backends/typescript/syntax/extract.ts";
+import { backendFor } from "../project/registry.ts";
 
 export interface ParseResult {
   sections: Section[];
@@ -106,7 +106,10 @@ export function parseOutline(fileName: string, text: string): ParseResult {
       return { file: fileName, line: bodyLine + lc.line, col: lc.col };
     };
 
-    const { items, diagnostics: d } = parseSectionBody(path, body, at);
+    const backend = backendFor(path);
+    const { items, diagnostics: d } = backend
+      ? backend.syntax.parse(path, body, at)
+      : { items: [], diagnostics: [{ severity: "error" as const, code: "no-backend", message: `husk can't read ${path}: no backend handles that kind of file`, ...loc, fix: "outline sections are for the project's source files; remove this one" }] };
     diagnostics.push(...d);
     const section: Section = { path, hash: m[3] ?? null, reexports, items, loc };
     if (wasPath !== undefined) section.wasPath = wasPath;

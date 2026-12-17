@@ -23,7 +23,8 @@ describe("F9: paths written in outlines", () => {
     await p.refresh();
     p.edit(moveTo(path));
     const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["unsafe-path"]);
+    // A path no backend reads is refused while the outline is read (N4).
+    expect(errorCodes(await p.apply())).toEqual([written.endsWith(".ts") ? "unsafe-path" : "no-backend"]);
     expect(p.everything()).toEqual(before);
   });
 
@@ -32,7 +33,7 @@ describe("F9: paths written in outlines", () => {
     await p.refresh();
     p.edit(sub("// @file a.ts", `// @file ${path} [was a.ts]`));
     const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["unsafe-path"]);
+    expect(errorCodes(await p.apply())).toEqual([path.endsWith(".ts") ? "unsafe-path" : "no-backend"]);
     expect(p.everything()).toEqual(before);
   });
 
