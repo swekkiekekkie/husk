@@ -2,6 +2,21 @@
 
 All notable changes to husk are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and husk uses [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Edits of a declaration or member whose name repeats work, where 0.2.0 refused them: docs, `export`, members, parameters, moves and their order. Plans name declarations by identity, not by name.
+- Moving `const a = 1, b = 2` rewired importers of the first name only.
+- Moving a declaration into the file it imports from was refused as a name conflict.
+- Renaming a declaration, member or parameter whose name is also a keyword (`get`, `type`, `delete`, …) was refused as an unsupported edit.
+
+### Changed
+
+- `husk plan --json`: each op carries `node` (or `nodes` for reorders), the id of the declaration it changes, and `rename` its `binding` index.
+- A rename or move that would split declarations TypeScript treats as one symbol is refused (`merged-declaration`, `move-merged-declaration`). `duplicate-name` is gone.
+- `[was path:name~2]` names the second declaration of a name in a file.
+
 ## [0.2.0] - 2026-12-17
 
 Fixes for lost code, lost edits and writes outside the project. **Upgrading is recommended, and changes the outline format.**

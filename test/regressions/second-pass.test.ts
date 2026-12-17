@@ -23,13 +23,13 @@ describe("F1, F2: namesakes that the apply itself creates", () => {
     ["above, with a doc", sub("/** type doc */", "/** value doc */\nexport const Status = 1;\n/** type doc */")],
     ["above", sub("/** type doc */", "export const Status = 1;\n/** type doc */")],
     ["below, un-exported", sub("export type Status = typeof Status;", "export type Status = typeof Status;\nconst Status = 1;")],
-  ])("a moved declaration pasted %s", async (_name, paste) => {
+  ])("a moved declaration pasted %s (N1)", async (_name, paste) => {
     const p = project(files);
     await p.refresh();
     p.edit(chain(cut, paste));
-    const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
-    expect(p.everything()).toEqual(before);
+    const { report, intended, actual } = await p.applyAndReoutline({ verify: "full" });
+    expect(errorCodes(report)).toEqual([]);
+    expect(actual).toEqual(intended);
   });
 
   test("a move beside its namesake with nothing else still works", async () => {
@@ -41,13 +41,13 @@ describe("F1, F2: namesakes that the apply itself creates", () => {
     expect(p.read("b.ts")).toContain("export const Status = 1;");
   });
 
-  test("a rename onto the name of a quoted module", async () => {
+  test("a rename onto the name of a quoted module (N1)", async () => {
     const p = project({ "a.ts": lines("export const app = 1;", "/** old */", 'declare module "express" {}') });
     await p.refresh();
     p.edit(chain(sub("const app", "const express[was app]"), sub("/** old */", "/** new */")));
-    const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
-    expect(p.everything()).toEqual(before);
+    const { report, intended, actual } = await p.applyAndReoutline();
+    expect(errorCodes(report)).toEqual([]);
+    expect(actual).toEqual(intended);
   });
 
   test("an import that merely contains the name doesn't hide a clash", async () => {
@@ -59,13 +59,12 @@ describe("F1, F2: namesakes that the apply itself creates", () => {
 });
 
 describe("F2: a note must not skip the checks", () => {
-  test("a @param rename in the second of two interfaces", async () => {
+  test("a @param rename in the second of two interfaces renames that parameter only (N1)", async () => {
     const p = project({ "a.ts": lines("export interface A { f(p: string): void }", "export const z = 1;", "export interface A {", "  /** @param p value */", "  f(p: string, o: number): void;", "}") });
     await p.refresh();
     p.edit(sub("@param p", "@param q"));
-    const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
-    expect(p.everything()).toEqual(before);
+    expect(errorCodes(await p.apply())).toEqual([]);
+    expect(p.read("a.ts")).toBe(lines("export interface A { f(p: string): void }", "export const z = 1;", "export interface A {", "  /** @param q value */", "  f(q: string, o: number): void;", "}"));
   });
 
   test("a @param rename doesn't swallow the other edits", async () => {

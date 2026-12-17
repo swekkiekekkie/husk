@@ -4,6 +4,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { nodeId } from "../identity.ts";
 import type { Diagnostic, Section } from "../model.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { printSection } from "../outline/print.ts";
@@ -37,6 +38,10 @@ export function baseSection(path: string, sourceText: string, opts: RenderOption
   }
   section.items.forEach((it, i) => {
     it.origin = rendered.items[i]!.origin;
+    it.id = nodeId(path, rendered.hash, [i]);
+    it.members.forEach((m, k) => {
+      m.id = nodeId(path, rendered.hash, [i, k]);
+    });
   });
   return { section: { ...section, printed }, diagnostics };
 }

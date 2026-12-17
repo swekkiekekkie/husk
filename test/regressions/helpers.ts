@@ -5,6 +5,9 @@ import { dirname, join, relative } from "node:path";
 import { afterEach } from "vitest";
 import { runApply, type ApplyOptions } from "../../src/commands/apply.ts";
 import { runOutline } from "../../src/commands/outline.ts";
+import type { Section } from "../../src/model.ts";
+import { parseOutline } from "../../src/outline/parse.ts";
+import { normalizeWs } from "../../src/util/text.ts";
 import { resolveConfig } from "../../src/project/config.ts";
 
 const dirs: string[] = [];
@@ -60,11 +63,19 @@ export function project(files: Record<string, Content>, config: Record<string, u
     walk(top);
     return out;
   };
-  return {
-    top, root, cfg, write, read, bytes, outline, edit, everything,
-    refresh: (force = false) => runOutline(cfg, { force }),
-    apply: (opts: ApplyOptions = {}) => runApply(cfg, { force: true, acceptRisk: true, ...opts }),
+  const refresh = (force = false) => runOutline(cfg, { force });
+  const apply = (opts: ApplyOptions = {}) => runApply(cfg, { force: true, acceptRisk: true, ...opts });
+  /**
+   * Apply the edited outline, then outline the result: what the edit says and what the code now
+   * says, per section, as `expect(…).toEqual` can compare them (06 §9.2, outline closure).
+   */
+  const applyAndReoutline = async (opts: ApplyOptions = {}) => {
+    const intended = shape(outline());
+    const report = await apply(opts);
+    await refresh(true);
+    return { report, intended, actual: shape(outline()) };
   };
+  return { top, root, cfg, write, read, bytes, outline, edit, everything, refresh, apply, applyAndReoutline };
 }
 
 export const errorCodes = (r: { diagnostics: Array<{ severity: string; code: string }> }) => [...new Set(r.diagnostics.filter((d) => d.severity === "error").map((d) => d.code))];
@@ -84,3 +95,21 @@ export const chain =
     fs.reduce((acc, f) => f(acc), t);
 
 export const lines = (...l: string[]) => `${l.join("\n")}\n`;
+
+/** What an outline says, without hashes, markers and formatting. */
+function shape(text: string) {
+  const doc = (d: string | null) => (d === null ? null : normalizeWs(d));
+  return Object.fromEntries(
+    parseOutline("outline.husk", text).sections.map((s: Section) => [
+      s.path,
+      s.items.map((i) => ({
+        kind: i.kind,
+        names: i.names,
+        exported: i.exported,
+        doc: doc(i.doc),
+        text: normalizeWs(i.text),
+        members: i.members.map((m) => ({ name: m.name, doc: doc(m.doc), text: normalizeWs(m.text) })),
+      })),
+    ]),
+  );
+}

@@ -15,17 +15,94 @@ export interface TextEdit {
 
 export class EditConflictError extends Error {}
 
-/** Apply non-overlapping edits (spans refer to the original text). */
-export function applyEdits(text: string, edits: readonly TextEdit[]): string {
+/** Where offsets of a text are after a batch of edits. */
+export interface EditMap {
+  /**
+   * Where an offset of the old text is in the new one. An offset where text was inserted ends up
+   * after the insertion; the start of a replaced range maps to the start of its replacement; an
+   * offset strictly inside a replaced range has no position (undefined).
+   */
+  map(offset: number): number | undefined;
+  /** Where the text of one of the edits starts in the new text. */
+  startOf(edit: TextEdit): number;
+}
+
+/** Apply non-overlapping edits (spans refer to the original text), and say where everything went. */
+export function applyEditsMapped(text: string, edits: readonly TextEdit[]): { text: string; map: EditMap } {
   const sorted = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.start - b.e.start || a.i - b.i);
   let out = "";
   let pos = 0;
+  const placed: Array<{ e: TextEdit; at: number }> = [];
   for (const { e } of sorted) {
     if (e.start < pos) throw new EditConflictError(`overlapping edits at offset ${e.start}`);
-    out += text.slice(pos, e.start) + e.text;
+    out += text.slice(pos, e.start);
+    placed.push({ e, at: out.length });
+    out += e.text;
     pos = e.end;
   }
-  return out + text.slice(pos);
+  const starts = new Map(placed.map((p) => [p.e, p.at]));
+  const map = (offset: number): number | undefined => {
+    let delta = 0;
+    for (const { e, at } of placed) {
+      if (offset < e.start) break;
+      if (e.start < e.end && offset === e.start) return at;
+      if (offset < e.end) return undefined;
+      delta = at + e.text.length - e.end;
+    }
+    return offset + delta;
+  };
+  return {
+    text: out + text.slice(pos),
+    map: {
+      map,
+      startOf: (edit) => {
+        const at = starts.get(edit);
+        if (at === undefined) throw new Error("not one of the edits of this batch");
+        return at;
+      },
+    },
+  };
+}
+
+export function applyEdits(text: string, edits: readonly TextEdit[]): string {
+  return applyEditsMapped(text, edits).text;
+}
+
+/**
+ * Positions that apply keeps track of while it edits (06 §5.2): each node's anchor, carried through
+ * every edit, file rename, transfer and rearrangement, so no phase has to find a node by its name.
+ */
+export class Anchors {
+  private readonly at = new Map<string, { file: string; offset: number }>();
+
+  set(id: string, file: string, offset: number): void {
+    this.at.set(id, { file, offset });
+  }
+
+  get(id: string): { file: string; offset: number } | undefined {
+    return this.at.get(id);
+  }
+
+  delete(id: string): void {
+    this.at.delete(id);
+  }
+
+  inFile(file: string): Array<{ id: string; offset: number }> {
+    return [...this.at].filter(([, a]) => a.file === file).map(([id, a]) => ({ id, offset: a.offset }));
+  }
+
+  /** Move every anchor of a file; one without a new position is lost. */
+  remap(file: string, map: (offset: number) => number | undefined): void {
+    for (const { id, offset } of this.inFile(file)) {
+      const now = map(offset);
+      if (now === undefined) this.at.delete(id);
+      else this.at.set(id, { file, offset: now });
+    }
+  }
+
+  renameFile(from: string, to: string): void {
+    for (const { id, offset } of this.inFile(from)) this.at.set(id, { file: to, offset });
+  }
 }
 
 const DEFAULT_OPTIONS: ts.CompilerOptions = {
@@ -56,6 +133,7 @@ export class Workspace {
   /** Original (disk) text of every file the overlay changed; null for files that did not exist. */
   private readonly originals = new Map<string, string | null>();
   readonly renames: Array<{ from: string; to: string }> = [];
+  readonly anchors = new Anchors();
 
   constructor(opts: WorkspaceOptions) {
     this.root = resolve(opts.root);
@@ -129,7 +207,18 @@ export class Workspace {
     return this.readAbs(this.abs(rel)) !== undefined;
   }
 
-  write(rel: string, text: string): void {
+  /**
+   * Replace a file's text. `map` says where the old offsets went; without it, the file's anchors
+   * are lost if the text changed.
+   */
+  write(rel: string, text: string, map?: (offset: number) => number | undefined): void {
+    const before = this.readAbs(this.abs(rel));
+    this.put(rel, text);
+    if (map) this.anchors.remap(rel, map);
+    else if (before !== text) this.anchors.remap(rel, () => undefined);
+  }
+
+  private put(rel: string, text: string): void {
     const abs = this.abs(rel);
     if (!this.originals.has(abs)) this.originals.set(abs, this.deleted.has(abs) ? null : (this.readAbs(abs) ?? null));
     this.deleted.delete(abs);
@@ -138,9 +227,10 @@ export class Workspace {
     this.rootFiles.add(abs);
   }
 
-  edit(rel: string, edits: readonly TextEdit[]): void {
-    if (edits.length === 0) return;
-    this.write(rel, applyEdits(this.read(rel), edits));
+  edit(rel: string, edits: readonly TextEdit[]): EditMap {
+    const r = applyEditsMapped(this.read(rel), edits);
+    if (edits.length > 0) this.write(rel, r.text, r.map.map);
+    return r.map;
   }
 
   /** Apply a batch of TS file text changes (spans refer to the current overlay text). */
@@ -165,7 +255,8 @@ export class Workspace {
     this.overlay.delete(absFrom);
     this.deleted.add(absFrom);
     this.rootFiles.delete(absFrom);
-    this.write(to, text);
+    this.put(to, text);
+    this.anchors.renameFile(from, to);
     this.renames.push({ from, to });
   }
 

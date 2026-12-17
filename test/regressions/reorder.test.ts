@@ -37,18 +37,20 @@ describe("F1: reordering around repeated names", () => {
     expect(p.read("a.ts")).toContain("  static { one(); }\n  n() {}\n  m() {}\n  static { two(); }");
   });
 
-  test("changing the relative order of declarations with one name is refused", async () => {
+  test("changing the relative order of declarations with one name (N1)", async () => {
     const p = project({ "a.ts": lines('export type Color = "r";', "export const Color = { v: 1 };") });
     await p.refresh();
     p.edit(chain(sub('export type Color = "r";\n', ""), sub("export const Color = { v: 1 };", 'export const Color = { v: 1 };\nexport type Color = "r";')));
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
+    expect(errorCodes(await p.apply())).toEqual([]);
+    expect(p.read("a.ts")).toBe(lines("export const Color = { v: 1 };", 'export type Color = "r";'));
   });
 
-  test("so is swapping two overloads that differ only in their docs", async () => {
+  test("two members that look the same keep their places, so swapped docs are doc edits (06 §5.3 rule 3)", async () => {
     const p = project({ "a.ts": lines("export interface S {", "  /** One. */", "  on(): void;", "  x: 1;", "  /** Two. */", "  on(): void;", "}") });
     await p.refresh();
     p.edit(chain(sub("/** One. */", "/** 1 */"), sub("/** Two. */", "/** One. */"), sub("/** 1 */", "/** Two. */")));
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
+    expect(errorCodes(await p.apply())).toEqual([]);
+    expect(p.read("a.ts")).toBe(lines("export interface S {", "  /** Two. */", "  on(): void;", "  x: 1;", "  /** One. */", "  on(): void;", "}"));
   });
 
   test("reading a value before its declaration is still caught when a type has the same name", async () => {

@@ -1,5 +1,6 @@
 /**
- * Find the syntax nodes that plan ops refer to, by name, in a source file.
+ * Find the syntax nodes that plan ops refer to in a source file: by position (what apply does,
+ * with the anchors it tracks), or by name (what `husk show` does with a name the user typed).
  * Mirrors the grouping rules of the outline (overload groups, hidden implementations).
  */
 import ts from "typescript";
@@ -10,6 +11,29 @@ export interface TopLevel {
   statements: ts.Statement[];
   /** The name node for `name`, if it has one. */
   nameNode: ts.Identifier | undefined;
+}
+
+/** Index of the top-level statement that contains `offset`, its leading trivia included; -1 if none. */
+export function statementAt(sf: ts.SourceFile, offset: number): number {
+  return sf.statements.findIndex((s) => s.pos <= offset && offset < s.end);
+}
+
+/** The item whose first statement contains `offset`: the statement, or its overload group. */
+export function itemAt(sf: ts.SourceFile, offset: number): TopLevel | undefined {
+  const i = statementAt(sf, offset);
+  if (i < 0) return undefined;
+  const st = sf.statements;
+  const statements = st.slice(i, functionGroupEnd(st, i));
+  return { statements, nameNode: bindingNodes(statements[0]!).find((n): n is ts.Identifier => ts.isIdentifier(n)) };
+}
+
+/** The name nodes of an item's bindings, in the order of `Item.names`. A quoted module name is a string literal. */
+export function bindingNodes(s: ts.Statement): ts.Node[] {
+  if (ts.isVariableStatement(s)) return s.declarationList.declarations.flatMap((d) => bindingIdentifiers(d.name));
+  if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s) || ts.isModuleDeclaration(s)) {
+    return s.name ? [s.name] : [];
+  }
+  return [];
 }
 
 /** The top-level declaration that binds `name`. */
@@ -38,7 +62,7 @@ export function findTopLevel(sf: ts.SourceFile, name: string): TopLevel | undefi
   return undefined;
 }
 
-type Container = ts.ClassDeclaration | ts.InterfaceDeclaration | ts.EnumDeclaration | ts.TypeAliasDeclaration;
+export type Container = ts.ClassDeclaration | ts.InterfaceDeclaration | ts.EnumDeclaration | ts.TypeAliasDeclaration;
 
 export function containerMembers(c: Container): readonly ts.Node[] {
   if (ts.isClassDeclaration(c) || ts.isInterfaceDeclaration(c)) return c.members;
@@ -65,6 +89,62 @@ export function isStaticMember(m: ts.Node): boolean {
   return hasModifier(m, ts.SyntaxKind.StaticKeyword);
 }
 
+function memberKindOf(m: ts.Node): string | undefined {
+  if (ts.isConstructorDeclaration(m)) return "constructor";
+  if (ts.isMethodDeclaration(m) || ts.isMethodSignature(m)) return "method";
+  if (ts.isGetAccessorDeclaration(m)) return "getter";
+  if (ts.isSetAccessorDeclaration(m)) return "setter";
+  if (ts.isPropertyDeclaration(m) || ts.isPropertySignature(m)) return "property";
+  if (ts.isIndexSignatureDeclaration(m)) return "index-signature";
+  if (ts.isCallSignatureDeclaration(m)) return "call-signature";
+  if (ts.isConstructSignatureDeclaration(m)) return "construct-signature";
+  if (ts.isClassStaticBlockDeclaration(m)) return "static-block";
+  if (ts.isEnumMember(m)) return "enum-member";
+  return undefined; // `;` in a class body
+}
+
+/**
+ * The members of a container as the outline lists them, one group per outline member: adjacent
+ * signatures of one method are one member, together with their implementation. Mirrors the parser.
+ */
+export function memberGroups(c: Container, sf: ts.SourceFile): ts.Node[][] {
+  const inClass = ts.isClassDeclaration(c);
+  const out: ts.Node[][] = [];
+  let prev: string | undefined;
+  for (const m of containerMembers(c)) {
+    const kind = memberKindOf(m);
+    if (kind === undefined) continue;
+    const groupable = ts.isEnumDeclaration(c) ? false : inClass ? kind === "method" || kind === "constructor" : kind !== "property" && kind !== "index-signature";
+    const signature = `${kind}\0${memberName(m, sf)}\0${isStaticMember(m)}`;
+    if (groupable && signature === prev) out[out.length - 1]!.push(m);
+    else out.push([m]);
+    prev = groupable ? signature : undefined;
+  }
+  return out;
+}
+
+/** The member group that contains `offset`. */
+export function memberGroupAt(c: Container, sf: ts.SourceFile, offset: number): ts.Node[] | undefined {
+  return memberGroups(c, sf).find((g) => g.some((m) => m.pos <= offset && offset < m.end));
+}
+
+/** The signatures of an item as the outline numbers them (top-level function-likes). */
+export function itemSignatures(top: TopLevel): ts.SignatureDeclaration[] {
+  const first = top.statements[0]!;
+  if (ts.isFunctionDeclaration(first)) return visibleSignatures(top.statements as ts.FunctionDeclaration[]);
+  if (ts.isVariableStatement(first)) {
+    const init = first.declarationList.declarations[0]?.initializer;
+    const fn = init && unwrapExpr(init);
+    return fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? [fn] : [];
+  }
+  return [];
+}
+
+/** The signatures of a member group as the outline numbers them. */
+export function memberSignatures(group: readonly ts.Node[]): ts.SignatureDeclaration[] {
+  return visibleSignatures(group.filter((m): m is ts.SignatureDeclaration => ts.isFunctionLike(m)));
+}
+
 /** All member nodes with the given name and staticness (overloads, implementations, accessor pairs). */
 export function findMembers(c: Container, name: string, isStatic: boolean, sf: ts.SourceFile): ts.Node[] {
   return containerMembers(c).filter((m) => memberName(m, sf) === name && isStaticMember(m) === isStatic);
@@ -83,33 +163,6 @@ export function memberNameNode(m: ts.Node): ts.Node | undefined {
 function visibleSignatures<T extends ts.SignatureDeclaration>(decls: T[]): T[] {
   const withoutBody = decls.filter((d) => !("body" in d) || !(d as { body?: unknown }).body);
   return withoutBody.length > 0 && withoutBody.length < decls.length ? withoutBody : decls;
-}
-
-/** Parameter `index` of signature `signature` of a top-level function-like, or a member. */
-export function findParameter(
-  sf: ts.SourceFile,
-  owner: string,
-  member: { name: string; static: boolean } | undefined,
-  signature: number,
-  index: number,
-): ts.ParameterDeclaration | undefined {
-  const top = findTopLevel(sf, owner);
-  if (!top) return undefined;
-  let sigs: ts.SignatureDeclaration[];
-  if (member) {
-    const c = asContainer(top.statements[0]);
-    if (!c) return undefined;
-    sigs = visibleSignatures(findMembers(c, member.name, member.static, sf).filter((m): m is ts.SignatureDeclaration => ts.isFunctionLike(m)));
-  } else {
-    const first = top.statements[0]!;
-    if (ts.isFunctionDeclaration(first)) sigs = visibleSignatures(top.statements as ts.FunctionDeclaration[]);
-    else if (ts.isVariableStatement(first)) {
-      const init = first.declarationList.declarations[0]?.initializer;
-      const fn = init && unwrapExpr(init);
-      sigs = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? [fn] : [];
-    } else sigs = [];
-  }
-  return sigs[signature]?.parameters[index];
 }
 
 /** Deepest node whose span (without leading trivia) contains `pos`. */

@@ -25,7 +25,8 @@ export function tokenize(text: string, path: string): Token[] {
       if (t.startsWith("/**") && t !== "/**/") out.push({ text: normalizeWs(t), ident: false });
       continue;
     }
-    out.push({ text: t, ident: kind === ts.SyntaxKind.Identifier || kind === ts.SyntaxKind.PrivateIdentifier });
+    // Keywords count: members and properties may be called `get`, `type` or `delete`.
+    out.push({ text: t, ident: kind === ts.SyntaxKind.Identifier || kind === ts.SyntaxKind.PrivateIdentifier || (kind >= ts.SyntaxKind.FirstKeyword && kind <= ts.SyntaxKind.LastKeyword) });
   }
   // Trailing commas are formatting: drop a comma directly before a closing bracket.
   return out.filter((tok, i) => !(tok.text === "," && CLOSERS.has(out[i + 1]?.text ?? "")));

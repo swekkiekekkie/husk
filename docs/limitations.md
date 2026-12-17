@@ -28,7 +28,6 @@ husk doesn't detect these yet, so check the diff for them:
 
 - **Name capture on moves.** Moved code can bind to a different thing of the same name in its new file (a local `class URL` in place of the global), and a moved declaration can capture uses in its target. `--verify` doesn't catch either when the types fit.
 - **Relative `import("./x")`** inside moved code isn't rewritten, and can load another module.
-- **Moving `const a = 1, b = 2`** rewires importers of the first name only. Use `--verify`.
 - **Moving code that uses its file's default export** can write an invalid import. Use `--verify`.
 - **Solution-style tsconfigs** (`references`) hide importers that use path aliases.
 - **Reordering enum members** without explicit values changes their values.

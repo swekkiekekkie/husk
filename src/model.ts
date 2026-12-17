@@ -3,6 +3,7 @@
  * No TypeScript compiler objects live in here, so models can be built, compared and
  * serialized freely (see docs/02-technical-design.md §2).
  */
+import type { NodeId } from "./identity.ts";
 
 export type ItemKind =
   | "function"
@@ -45,6 +46,8 @@ export interface Loc {
 }
 
 export interface Member {
+  /** Node id (base models only). */
+  id?: NodeId;
   kind: MemberKind;
   /** Member name as written (identifier, `#private`, quoted string, number); "" when nameless. */
   name: string;
@@ -67,6 +70,8 @@ export interface SourceOrigin {
 }
 
 export interface Item {
+  /** Node id (base models only): how plans name this item. */
+  id?: NodeId;
   kind: ItemKind;
   /** Bound names. Several for `const a = 1, b = 2`; [] for statements and export lists. */
   names: string[];

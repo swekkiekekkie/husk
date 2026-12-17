@@ -126,12 +126,15 @@ husk compares your edited outline with an outline it generates from the current 
 
 A declaration in your outline that matches nothing is an error (`create-unsupported`). A declaration in the code that's missing from a section you included is also an error (`delete-unsupported`). **husk never deletes code because it's missing from the outline**, so an outline that was cut short can't destroy anything.
 
-**Repeated names.** When a file declares a name more than once (a type and a const, merged interfaces, a getter and setter), husk can't yet target each of them, so it refuses (`duplicate-name`):
-- moving or renaming any of the declarations of that name;
-- editing any but the first (docs, export, members, parameters);
-- changing their order relative to each other.
+**Repeated names.** When a file declares a name more than once (a type and a const, merged interfaces, a getter and setter, overloads apart from each other), husk tells them apart, in this order:
 
-Other declarations move around them freely.
+1. by kind: `type Color` is not `const Color`;
+2. by text: the one whose code is unchanged, apart from renames;
+3. by their order, if all of them stayed in their file.
+
+So docs, `export`, members, parameters and their order work on each of them. If nothing tells them apart, husk asks you to count: `[was src/a.ts:Color~2]` means the second `Color` in that file.
+
+TypeScript treats declarations of one name in one file as **one symbol**, and renaming one renames them all. So rename every one of them, with the same new name, or none (`merged-declaration`). They also move together, to the same file, or not at all (`move-merged-declaration`).
 
 A section you leave out of the outline entirely means *leave this file alone*. You can still move declarations out of it by pasting them elsewhere.
 

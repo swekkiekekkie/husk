@@ -12,15 +12,21 @@
  * parsed, and must contain exactly the same nodes in exactly the requested order.
  */
 import ts from "typescript";
-import { memberKey, occurrenceKeys } from "../diff/diff.ts";
-import type { MemberKind } from "../model.ts";
-import { defaultRenderOptions } from "../outline/render.ts";
+import type { SourceOrigin } from "../model.ts";
+import { renderSource } from "../outline/render.ts";
 import { parseErrors, parseSource } from "../outline/syntax.ts";
-import { stmtKey } from "../plan/plan.ts";
-import { baseSection } from "../project/base.ts";
-import { asContainer, containerMembers, findTopLevel, isStaticMember, memberName } from "../engine/locate.ts";
+import { asContainer, containerMembers, memberGroups, statementAt } from "../engine/locate.ts";
 
 export class ArrangeError extends Error {}
+
+/** The rearranged text, and where each offset of the old text went. */
+export interface Rearranged {
+  text: string;
+  map: (offset: number) => number | undefined;
+}
+
+/** Says which item or member a range of the current text is: its node id, from apply's anchors. */
+export type KeyAt = (start: number, end: number) => string | undefined;
 
 interface Segment {
   start: number;
@@ -49,40 +55,56 @@ function mergeSegments(segs: Segment[]): Segment[] {
   return out;
 }
 
-function rearrange(text: string, segs: Segment[], order: string[], what: string): { text: string; nodes: string[] } {
+function rearrange(text: string, segs: Segment[], order: string[], what: string): Rearranged & { nodes: string[] } {
   const slots = segs.filter((s) => s.key !== undefined);
   const keys = slots.map((s) => s.key!);
   const sortedA = [...keys].sort();
   const sortedB = [...order].sort();
   if (new Set(keys).size !== keys.length || sortedA.length !== sortedB.length || sortedA.some((k, i) => k !== sortedB[i])) {
-    throw new ArrangeError(`cannot reorder ${what}: expected the items [${keys.join(", ")}], got [${order.join(", ")}]`);
+    throw new ArrangeError(`cannot reorder ${what}: the code doesn't have the items the plan expects (this is a husk bug, please report it)`);
   }
-  const contentOf = new Map<string, string>();
+  const contentOf = new Map<string, { start: number; text: string }>();
   const nodesOf = new Map(slots.map((s) => [s.key!, s.nodes]));
   const nodes: string[] = [];
   for (const s of slots) {
     const raw = text.slice(s.start, s.end);
-    contentOf.set(s.key!, raw.slice(raw.length - raw.trimStart().length));
+    const lead = raw.length - raw.trimStart().length;
+    contentOf.set(s.key!, { start: s.start + lead, text: raw.slice(lead) });
   }
-  let out = text.slice(0, segs[0]?.start ?? 0);
+  // Pieces of the old text and where they land in the new one.
+  const moved: Array<{ from: number; to: number; len: number }> = [];
+  const head = segs[0]?.start ?? 0;
+  moved.push({ from: 0, to: 0, len: head });
+  let out = text.slice(0, head);
   let slot = 0;
   for (const s of segs) {
     const raw = text.slice(s.start, s.end);
     if (s.key === undefined) {
+      moved.push({ from: s.start, to: out.length, len: raw.length });
       out += raw;
       nodes.push(...s.nodes);
       continue;
     }
     const leading = raw.slice(0, raw.length - raw.trimStart().length);
+    moved.push({ from: s.start, to: out.length, len: leading.length });
+    out += leading;
     const key = order[slot++]!;
-    out += leading + contentOf.get(key)!;
+    const content = contentOf.get(key)!;
+    moved.push({ from: content.start, to: out.length, len: content.text.length });
+    out += content.text;
     nodes.push(...nodesOf.get(key)!);
   }
-  return { text: out + text.slice(segs[segs.length - 1]?.end ?? 0), nodes };
+  const tail = segs[segs.length - 1]?.end ?? 0;
+  moved.push({ from: tail, to: out.length, len: text.length - tail + 1 });
+  const map = (offset: number) => {
+    const m = moved.find((x) => x.from <= offset && offset < x.from + x.len);
+    return m ? m.to + offset - m.from : undefined;
+  };
+  return { text: out + text.slice(tail), nodes, map };
 }
 
 /** The reordered text, if it still says the same things in the requested order. */
-function checked(before: ts.SourceFile, after: { text: string; nodes: string[] }, nodesIn: (sf: ts.SourceFile) => readonly ts.Node[], what: string): string {
+function checked(before: ts.SourceFile, after: Rearranged & { nodes: string[] }, nodesIn: (sf: ts.SourceFile) => readonly ts.Node[], what: string): Rearranged {
   const sf = parseSource(before.fileName, after.text);
   const found = nodesIn(sf).map((n) => n.getText(sf));
   if (parseErrors(sf).length > parseErrors(before).length || found.length !== after.nodes.length || found.some((t, i) => t !== after.nodes[i])) {
@@ -90,22 +112,19 @@ function checked(before: ts.SourceFile, after: { text: string; nodes: string[] }
       `cannot reorder ${what}: with its separators, semicolons and comments where they are, the code would break in that order. Restore the order, or reorder it in the code`,
     );
   }
-  return after.text;
+  return { text: after.text, map: after.map };
 }
 
-/** Reorder the top-level items of a file. `order` uses item keys: names[0], or `#stmtN` for pinned items. */
-export function reorderTopLevel(path: string, text: string, order: string[]): string {
+/** Reorder the top-level items of a file. `order` lists the keys `keyAt` gives the items. */
+export function reorderTopLevel(path: string, text: string, order: string[], keyAt: KeyAt): Rearranged {
   const sf = parseSource(path, text);
-  const { section } = baseSection(path, text, defaultRenderOptions);
-  let pinned = 0;
-  const itemKeys = occurrenceKeys(section.items.map((it) => (it.names.length > 0 && !["stmt", "export-list", "export-default"].includes(it.kind) ? it.names[0]! : stmtKey(pinned++))));
-  const items = section.items.map((it, i) => ({ key: itemKeys[i]!, origin: it.origin! }));
-  const keyOf = (s: ts.Statement): string | undefined => items.find((i) => i.origin.start <= s.getStart(sf) && s.end <= i.origin.end)?.key;
+  const items = renderSource(path, text).items.map((it) => ({ key: keyOf(keyAt, it.origin, path), origin: it.origin }));
+  const keyOfStatement = (s: ts.Statement): string | undefined => items.find((i) => i.origin.start <= s.getStart(sf) && s.end <= i.origin.end)?.key;
 
   const segs: Segment[] = [];
   let prevEnd = 0;
   sf.statements.forEach((s, k) => {
-    const key = keyOf(s);
+    const key = keyOfStatement(s);
     let start = prevEnd;
     if (k === 0) {
       // Comments before the first item (license headers) stay at the top of the file.
@@ -120,58 +139,37 @@ export function reorderTopLevel(path: string, text: string, order: string[]): st
   return checked(sf, rearrange(text, mergeSegments(segs), order, path), (f) => f.statements, path);
 }
 
-function memberKind(m: ts.Node): MemberKind {
-  if (ts.isConstructorDeclaration(m)) return "constructor";
-  if (ts.isMethodDeclaration(m) || ts.isMethodSignature(m)) return "method";
-  if (ts.isGetAccessorDeclaration(m)) return "getter";
-  if (ts.isSetAccessorDeclaration(m)) return "setter";
-  if (ts.isIndexSignatureDeclaration(m)) return "index-signature";
-  if (ts.isCallSignatureDeclaration(m)) return "call-signature";
-  if (ts.isConstructSignatureDeclaration(m)) return "construct-signature";
-  if (ts.isClassStaticBlockDeclaration(m)) return "static-block";
-  if (ts.isEnumMember(m)) return "enum-member";
-  return "property";
+function keyOf(keyAt: KeyAt, at: SourceOrigin, what: string): string {
+  const key = keyAt(at.start, at.end);
+  if (key === undefined) throw new ArrangeError(`cannot reorder ${what}: husk lost track of one of its items (this is a husk bug, please report it)`);
+  return key;
 }
 
 /**
- * The key of each member. Mirrors the outline parser: adjacent signatures of one method are one
- * member (and share a key), anything else of the same name is another occurrence.
+ * Reorder the members of the container whose statement contains `containerAt` (`owner`, for
+ * messages). `order` lists the keys `keyAt` gives the members.
  */
-function memberGroups(c: NonNullable<ReturnType<typeof asContainer>>, sf: ts.SourceFile): string[] {
-  const inClass = ts.isClassDeclaration(c);
-  const groupKeys: string[] = [];
-  let prev: string | undefined;
-  const groupOf = containerMembers(c).map((m) => {
-    const kind = memberKind(m);
-    const isStatic = isStaticMember(m);
-    const name = memberName(m, sf);
-    const groupable = inClass ? kind === "method" || kind === "constructor" : !["property", "index-signature", "enum-member"].includes(kind);
-    const signature = `${kind}\0${name}\0${isStatic}`;
-    if (!groupable || signature !== prev) groupKeys.push(memberKey({ name, kind, static: isStatic }));
-    prev = signature;
-    return groupKeys.length - 1;
-  });
-  const keys = occurrenceKeys(groupKeys);
-  return groupOf.map((g) => keys[g]!);
-}
-
-/** Reorder the members of a container. `order` uses the diff's member keys. */
-export function reorderMembers(path: string, text: string, owner: string, order: string[]): string {
+export function reorderMembers(path: string, text: string, containerAt: number, owner: string, order: string[], keyAt: KeyAt): Rearranged {
   const sf = parseSource(path, text);
-  const c = asContainer(findTopLevel(sf, owner)?.statements[0]);
-  if (!c) throw new ArrangeError(`cannot reorder members: ${owner} is not a class, interface, enum or object type in ${path}`);
+  const index = statementAt(sf, containerAt);
+  const c = asContainer(sf.statements[index]);
+  const what = `${owner} in ${path}`;
+  if (!c) throw new ArrangeError(`cannot reorder ${what}: husk lost track of their container (this is a husk bug, please report it)`);
+  const keys = new Map<ts.Node, string>();
+  for (const g of memberGroups(c, sf)) {
+    const key = keyOf(keyAt, { start: g[0]!.getStart(sf), end: g[g.length - 1]!.end }, what);
+    for (const m of g) keys.set(m, key);
+  }
   const members = containerMembers(c);
   const segs: Segment[] = [];
   let prevEnd = members[0]?.pos ?? 0;
-  const keys = memberGroups(c, sf);
-  members.forEach((m, i) => {
+  members.forEach((m) => {
     const end = trailingEnd(text, m.end);
-    segs.push({ start: prevEnd, end, key: keys[i]!, nodes: [m.getText(sf)] });
+    segs.push({ start: prevEnd, end, key: keys.get(m), nodes: [m.getText(sf)] });
     prevEnd = end;
   });
-  const what = `${owner} in ${path}`;
   const membersIn = (f: ts.SourceFile) => {
-    const container = asContainer(findTopLevel(f, owner)?.statements[0]);
+    const container = asContainer(f.statements[index]);
     return container ? containerMembers(container) : [];
   };
   return checked(sf, rearrange(text, mergeSegments(segs), order, what), membersIn, what);

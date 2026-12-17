@@ -2,6 +2,23 @@
 
 A running log of what's built and what was decided while building it. Newest entries first.
 
+## 2026-12-17 — N1: node identity and bindings (branch `multi-language`, accepted by the owner in message 27)
+
+- Owner (message 26): start executing N1–N6, report after each step, use husk for restructuring where possible.
+- **Identity (06 §5.2).** Base items and members carry a node id: `path#hash:item[.member]` (`src/identity.ts`). Every op names its subject by id (`node`, `nodes`), `rename` also by binding index. The text plan is unchanged; the JSON gains these fields.
+- **Apply finds nothing by name any more.** Before the first phase each item and member of the files in the plan gets an anchor in the workspace (`Anchors` in `engine/workspace.ts`). Every edit carries the anchors along (`applyEditsMapped`), and so do file renames, moves (`Transfer`: where the cut text lands) and arrange (which now returns an offset map). `Identities`, `refuseNamesake`, `findParameter` and the name-keyed arrange are gone. `findTopLevel` stays only for `husk show`. A lost anchor is `internal-lost-node`.
+- **Matching (06 §5.3)** for declarations and members of one name: kind, then text, then shell (each modulo renames), pairing only where both sides pick each other uniquely; then relative order if none left the file and their number is unchanged; otherwise ambiguous, with a `~N` qualifier the fix spells out. Docs no longer tell lookalikes apart, so swapped docs are doc edits.
+- **`duplicate-name` is gone.** What it refused now works. What is left are TypeScript's merged declarations: renaming one renames all (`merged-declaration`, checked on the rename's edits), and moving one alone splits the symbol (`move-merged-declaration`). Both are refusals; renaming or moving them all together works.
+- **F3 fixed:** a move rewires every binding of the moved statement.
+- **Decisions made while implementing, for the review:**
+  - The kind is the stand-in for the binding space of §5.3. Spaces arrive with the frontend in N4.
+  - Members of one name are one symbol for renames: all of them get the same new name, or `inconsistent-intent` (before, only accessor pairs were checked).
+  - The id's hash is the section hash, checked for consistency within the plan, not against the disk (apply's dirty and stale checks already cover that).
+  - The edit commands (`husk rename`, `mv`, `reorder`) still take names and refuse a repeated one. F19 (binding spans in edit commands) is not done.
+- **Found on the way and fixed:** moving a declaration into the file it imports from was refused as a name conflict (now works, or `move-self-import` for aliased and namespace imports); names that are also keywords (`get`, `type`, `delete`) could not be renamed, because the comparison ignored keyword tokens.
+- **Gate:** fixture goldens unchanged apart from the two duplicate-name fixtures, which became `doc/second-of-two-namesakes` (works now) and `errors/move-merged-declaration`. 930 tests pass. Corpus and monkey, 30 seeds on the final code: 110 applied, 10 refused, 0 failed; no refusal uses a code N1 added. Moving a `declare module "…"` augmentation now says why it can't move.
+- **Not done:** the monkey still doesn't generate duplicate names (06 §12 testing).
+
 ## 2026-12-17 — N0: fixes for 0.1.x (not committed, awaiting the owner's review)
 
 - Owner (message 21): design accepted as read (through the Python document), recommendations accepted, N0 may start.

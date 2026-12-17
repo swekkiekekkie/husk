@@ -6,25 +6,39 @@ import { chain, errorCodes, lines, project, sub } from "./helpers.ts";
 const color = lines('export type Color = "r";', "export const Color = { v: 1 };");
 const other = "export const a = 1;\n";
 
-describe("F2: edits that 0.1.0 applied to a different declaration", () => {
+describe("F2: edits that 0.1.0 applied to a different declaration now reach the right one (N1)", () => {
   test.each([
-    ["move the second", color, chain(sub("export const Color = { v: 1 };", ""), sub("export const a = 1;", "export const a = 1;\nexport const Color = { v: 1 };"))],
-    ["move the first", color, chain(sub('export type Color = "r";\n', ""), sub("export const a = 1;", 'export const a = 1;\nexport type Color = "r";'))],
     ["doc on the second", color, sub("export const Color", "/** Doc. */\nexport const Color")],
-    ["rename the second", color, sub("const Color", "const Hue[was Color]")],
-    ["rename the first, which renamed both", color, sub("type Color", "type Hue[was a.ts:Color]")],
     ["export the second", lines('type Color = "r";', "const Color = { v: 1 };"), sub("const Color", "export const Color")],
-    ["rename a later binding of a multi-name statement", lines('export type two = "r";', "export const one = 1, two = 2;"), sub("two = 2", "deux[was two] = 2")],
     ["doc on a setter", lines("export class K {", "  get x(): number { return 1; }", "  set x(v: number) {}", "}"), sub("  set x", "  /** S. */\n  set x")],
     ["parameter of a construct signature", lines("export interface F {", "  (n: number): void;", "  new (n: number): F;", "}"), sub("new (n: number)", "new (m: number)")],
     ["member of the second container", lines("export interface K { a: 1 }", "export class K {", "  m() {}", "}"), sub("  m() {}", "  /** M. */\n  m() {}")],
     ["doc on a declare module that shares a name", lines('declare module "x" {}', "export function x() {}"), sub("declare module", "/** Doc. */\ndeclare module")],
+    ["rename both declarations of a merged name", color, chain(sub("type Color", "type Hue[was Color]"), sub("const Color", "const Hue[was Color]"))],
+    ["move both declarations of a merged name", color, chain(sub(color, ""), sub("export const a = 1;", `export const a = 1;\n${color}`))],
   ])("%s", async (_name, source, edit) => {
     const p = project({ "a.ts": source, "b.ts": other });
     await p.refresh();
     p.edit(edit);
+    const { report, intended, actual } = await p.applyAndReoutline({ verify: "full" });
+    expect(errorCodes(report)).toEqual([]);
+    expect(actual).toEqual(intended);
+  });
+});
+
+describe("F2: TypeScript merges declarations of one name, so they change together or not at all", () => {
+  test.each([
+    ["rename the second", color, sub("const Color", "const Hue[was Color]"), "merged-declaration"],
+    ["rename the first", color, sub("type Color", "type Hue[was a.ts:Color]"), "merged-declaration"],
+    ["rename a later binding of a multi-name statement", lines('export type two = "r";', "export const one = 1, two = 2;"), sub("two = 2", "deux[was two] = 2"), "merged-declaration"],
+    ["move the second", color, chain(sub("export const Color = { v: 1 };", ""), sub("export const a = 1;", "export const a = 1;\nexport const Color = { v: 1 };")), "move-merged-declaration"],
+    ["move the first", color, chain(sub('export type Color = "r";\n', ""), sub("export const a = 1;", 'export const a = 1;\nexport type Color = "r";')), "move-merged-declaration"],
+  ])("%s", async (_name, source, edit, code) => {
+    const p = project({ "a.ts": source, "b.ts": other });
+    await p.refresh();
+    p.edit(edit);
     const before = p.everything();
-    expect(errorCodes(await p.apply())).toEqual(["duplicate-name"]);
+    expect(errorCodes(await p.apply())).toEqual([code]);
     expect(p.everything()).toEqual(before);
   });
 });

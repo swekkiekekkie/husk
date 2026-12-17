@@ -1,18 +1,23 @@
 /**
  * The plan: an ordered list of operations derived from an edited outline (design §5.7).
  *
- * Identity convention: every op names its subject by its ORIGINAL identity: the file path and
- * name before any op runs. The exceptions are `reorder` / `reorderMembers`, which describe the
- * FINAL arrangement and therefore use final paths and final names. `move.to` is a final path.
+ * Identity (06 §5.2): every op names its subject by node id (`node`, `nodes`), which is what apply
+ * uses. Ids mean something only against the base snapshot the plan was made from. The other fields
+ * are for display, and name the subject by its ORIGINAL path and name, except `reorder` and
+ * `reorderMembers`, which show the FINAL arrangement with final paths and names. `move.to` is a
+ * final path.
  */
+import type { NodeId } from "../identity.ts";
 import type { Diagnostic, ExportKind } from "../model.ts";
 
 export type Op =
   | { op: "renameFile"; from: string; to: string }
-  | { op: "rename"; file: string; name: string; to: string }
-  | { op: "renameMember"; file: string; owner: string; member: string; static: boolean; to: string }
+  | { op: "rename"; node: NodeId; binding: number; file: string; name: string; to: string }
+  | { op: "renameMember"; node: NodeId; file: string; owner: string; member: string; static: boolean; to: string }
   | {
       op: "renameParam";
+      /** The function-like item, or the member when the parameter belongs to a method or constructor. */
+      node: NodeId;
       file: string;
       owner: string;
       /** Member name when the parameter belongs to a method/constructor; absent for top-level functions. */
@@ -23,11 +28,13 @@ export type Op =
       name: string;
       to: string;
     }
-  | { op: "move"; file: string; name: string; to: string }
-  | { op: "setExport"; file: string; name: string; from: ExportKind; to: ExportKind }
-  | { op: "reorder"; file: string; order: string[] }
-  | { op: "reorderMembers"; file: string; owner: string; order: string[] }
-  | { op: "doc"; file: string; name: string; member?: string; static?: boolean; doc: string | null };
+  | { op: "move"; node: NodeId; file: string; name: string; to: string }
+  | { op: "setExport"; node: NodeId; file: string; name: string; from: ExportKind; to: ExportKind }
+  /** `nodes` is the final order; `order` shows it by name. */
+  | { op: "reorder"; file: string; order: string[]; nodes: NodeId[] }
+  | { op: "reorderMembers"; node: NodeId; file: string; owner: string; order: string[]; nodes: NodeId[] }
+  /** `node` is the item, or the member when `member` is set. */
+  | { op: "doc"; node: NodeId; file: string; name: string; member?: string; static?: boolean; doc: string | null };
 
 export type OpKind = Op["op"];
 

@@ -381,3 +381,42 @@ describe("docs modulo renames (regression)", () => {
     expect(s.plan(chain(sub("function count(", "function total[was count]("), sub("Returns the count.", "Returns the total."))).ops).toEqual(["rename a.ts:count → total", "doc a.ts:count"]);
   });
 });
+
+describe("telling declarations of one name apart (06 §5.3)", () => {
+  const twins = { "a.ts": "export interface K {}\nexport const z = 1;\nexport interface K {}\n" };
+  const nodes = (files: Record<string, string>, edit: (o: string) => string) => {
+    const base: Section[] = Object.entries(files).map(([p, t]) => baseSection(p, t, defaultRenderOptions).section);
+    const parsed = parseOutline("o.husk", edit(printOutlineFile(base)));
+    return diff(base, parsed.sections).ops.map((o) => ("nodes" in o ? o.nodes : "node" in o ? [o.node] : []).map((n) => n.replace(/^.*:/, "")).join(","));
+  };
+
+  test("a [was] that can't tell which one is refused, and the fix says how to count", () => {
+    const r = setup(twins).plan(sub("export interface K {}\nexport const z", "export interface J[was K] {}\nexport const z"));
+    expect(r.errors[0]).toEqual("ambiguous-was");
+    expect(r.diagnostics.find((d) => d.code === "ambiguous-was")?.fix).toContain("[was a.ts:K~1]");
+  });
+
+  test("~2 means the second declaration of the name in the file", () => {
+    expect(nodes(twins, sub("export const z = 1;\nexport interface K {}", "export const z = 1;\nexport interface J[was a.ts:K~2] {}"))).toEqual(["2"]);
+    expect(nodes(twins, sub("export interface K {}\nexport const z", "export interface J[was K~1] {}\nexport const z"))).toEqual(["0"]);
+  });
+
+  test("a count beyond the declarations is unknown", () => {
+    expect(setup(twins).plan(sub("export interface K {}\nexport const z", "export interface J[was K~3] {}\nexport const z")).errors[0]).toEqual("unknown-was");
+  });
+
+  test("a kind tells them apart (rule 1), and so does the text (rule 2)", () => {
+    const pair = { "a.ts": 'export type Color = "r";\nexport const Color = { v: 1 };\n' };
+    expect(nodes(pair, sub("export const Color", "/** D. */\nexport const Color"))).toEqual(["1"]);
+    const two = { "a.ts": "export interface K { a: 1 }\nexport interface K { b: 1 }\n" };
+    expect(nodes(two, chain(sub("export interface K { a: 1 }\n", ""), sub("export interface K { b: 1 }", "export interface K { b: 1 }\nexport interface K { a: 1 }")))).toEqual(["1,0"]);
+  });
+
+  test("lookalikes keep their relative order (rule 3): a doc swap is two doc edits, not a reorder", () => {
+    const r = setup({ "a.ts": "/** One. */\nexport interface K {}\nexport const z = 1;\n/** Two. */\nexport interface K {}\n" }).plan(
+      chain(sub("/** One. */", "/** 1 */"), sub("/** Two. */", "/** One. */"), sub("/** 1 */", "/** Two. */")),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.ops).toEqual(["doc a.ts:K", "doc a.ts:K"]);
+  });
+});

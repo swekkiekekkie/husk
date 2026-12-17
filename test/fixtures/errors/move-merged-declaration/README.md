@@ -1,0 +1,1 @@
+F2: moving the const of a type/const pair is refused, because TypeScript treats both declarations as one symbol and its importers don't say which one they use. 0.1.0 moved the type instead, with exit code 0; 0.2.0 refused it as a duplicate name.

@@ -1,0 +1,2 @@
+src/a.ts error move-merged-declaration: Color is declared again at src/a.ts:1, and TypeScript treats both as one symbol, so moving only src/a.ts:Color would split it
+  fix: move every declaration of Color to src/b.ts together, or none

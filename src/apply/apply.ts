@@ -1,20 +1,37 @@
 /**
  * Apply a plan to an in-memory workspace (design §7.2). Nothing is written to disk here.
  *
- * Phases run in plan order: file renames → renames (one batch) → exports → reorders → docs.
- * Ops name their subjects by ORIGINAL path and name; this module keeps the maps from
- * original to current identities as phases change them.
+ * Phases run in plan order: file renames → renames (one batch) → moves (one batch) → exports →
+ * reorders → docs. Ops name their subjects by node id (06 §5.2). Before the first phase every node
+ * gets an anchor in the workspace, which carries it through each edit the phases make, so no
+ * phase looks a declaration up by its name.
  */
 import ts from "typescript";
+import { itemIdOf, nodeId, parseNodeId, type NodeId } from "../identity.ts";
 import type { Diagnostic } from "../model.ts";
-import { asContainer, enclosingFunctionLike, findMembers, findParameter, findTopLevel, memberNameNode, nodeAt, visibleSignatures } from "../engine/locate.ts";
-import { EditConflictError, type Workspace } from "../engine/workspace.ts";
-import { bindingNames, parseSource } from "../outline/syntax.ts";
+import {
+  asContainer,
+  bindingNodes,
+  enclosingFunctionLike,
+  itemAt,
+  itemSignatures,
+  memberGroupAt,
+  memberGroups,
+  memberNameNode,
+  memberSignatures,
+  nodeAt,
+  statementAt,
+  visibleSignatures,
+  type Container,
+  type TopLevel,
+} from "../engine/locate.ts";
+import { EditConflictError, type EditMap, type Workspace } from "../engine/workspace.ts";
 import { defaultRenderOptions } from "../outline/render.ts";
 import { baseSection } from "../project/base.ts";
+import { parseSource } from "../outline/syntax.ts";
 import { memberRef } from "../plan/format.ts";
 import { hasErrors, type Op, type Plan } from "../plan/plan.ts";
-import { ArrangeError, reorderMembers, reorderTopLevel } from "./arrange.ts";
+import { ArrangeError, reorderMembers, reorderTopLevel, type KeyAt } from "./arrange.ts";
 import { DeclEditError, docEdits, exportEdits } from "./decledit.ts";
 import { checkEvalOrder, type ModuleSnapshot, type SafetyOptions } from "../check/evalorder.ts";
 import { resolveSpecifier, specifierFor } from "./imports.ts";
@@ -33,38 +50,74 @@ export interface ApplyReport {
   applied: string[];
 }
 
-class Identities {
-  private readonly files = new Map<string, string>();
-  private readonly names = new Map<string, string>();
-  private readonly members = new Map<string, string>();
+class LostNode extends Error {}
 
-  private readonly moved = new Map<string, string>();
+/** Every node id a plan mentions. */
+function idsOf(ops: readonly Op[]): NodeId[] {
+  return ops.flatMap((op) => [...("node" in op ? [op.node] : []), ...("nodes" in op ? op.nodes : [])]);
+}
 
-  file(orig: string): string {
-    return this.files.get(orig) ?? orig;
+/**
+ * Anchor every item and member of each file the plan mentions, at the start of its first
+ * statement or member, which is where edits never cut into it. Returns why it couldn't.
+ */
+function anchorNodes(ws: Workspace, ops: readonly Op[]): { code: string; file: string; message: string } | undefined {
+  const hashes = new Map<string, string>();
+  const stale = (file: string) => ({ code: "stale-plan", file, message: `the plan doesn't match ${file} as it is now` });
+  for (const id of idsOf(ops)) {
+    const { path, hash } = parseNodeId(id);
+    if ((hashes.get(path) ?? hash) !== hash) return stale(path);
+    hashes.set(path, hash);
   }
-  /** Current file of a top-level item (follows moves as well as file renames). */
-  fileOf(origFile: string, origName: string): string {
-    return this.moved.get(`${origFile}\0${origName}`) ?? this.file(origFile);
+  for (const [path, hash] of hashes) {
+    if (!ws.exists(path)) return stale(path);
+    const sf = ws.sourceFile(path);
+    const { section } = baseSection(path, sf.text, defaultRenderOptions);
+    for (const [i, item] of section.items.entries()) {
+      const st = sf.statements[statementAt(sf, item.origin!.start)];
+      if (!st) return stale(path);
+      ws.anchors.set(nodeId(path, hash, [i]), path, st.getStart(sf));
+      const c = asContainer(st);
+      const groups = c ? memberGroups(c, sf) : [];
+      if (groups.length !== item.members.length) {
+        return { code: "internal-lost-node", file: path, message: `husk can't match the members of ${item.names[0] ?? item.kind} in ${path} with its outline; this is a husk bug, please report it` };
+      }
+      for (const [k, g] of groups.entries()) ws.anchors.set(nodeId(path, hash, [i, k]), path, g[0]!.getStart(sf));
+    }
   }
-  moveTo(origFile: string, origName: string, to: string): void {
-    this.moved.set(`${origFile}\0${origName}`, to);
-  }
-  renameFile(from: string, to: string): void {
-    this.files.set(from, to);
-  }
-  name(origFile: string, orig: string): string {
-    return this.names.get(`${origFile}\0${orig}`) ?? orig;
-  }
-  renameName(origFile: string, orig: string, to: string): void {
-    this.names.set(`${origFile}\0${orig}`, to);
-  }
-  member(origFile: string, owner: string, isStatic: boolean, orig: string): string {
-    return this.members.get(`${origFile}\0${owner}\0${isStatic}\0${orig}`) ?? orig;
-  }
-  renameMember(origFile: string, owner: string, isStatic: boolean, orig: string, to: string): void {
-    this.members.set(`${origFile}\0${owner}\0${isStatic}\0${orig}`, to);
-  }
+  return undefined;
+}
+
+/** Where a node is now: its file, source file and item; for a member also its container and group. */
+interface Found {
+  file: string;
+  sf: ts.SourceFile;
+  top: TopLevel;
+  container?: Container;
+  group?: ts.Node[];
+}
+
+function locate(ws: Workspace, id: NodeId, sf?: ts.SourceFile): Found {
+  const item = ws.anchors.get(itemIdOf(id));
+  if (!item) throw new LostNode(id);
+  sf ??= ws.sourceFile(item.file);
+  const top = itemAt(sf, item.offset);
+  if (!top) throw new LostNode(id);
+  if (itemIdOf(id) === id) return { file: item.file, sf, top };
+  const member = ws.anchors.get(id);
+  const container = asContainer(top.statements[0]);
+  const group = member && container ? memberGroupAt(container, sf, member.offset) : undefined;
+  if (!container || !group) throw new LostNode(id);
+  return { file: item.file, sf, top, container, group };
+}
+
+/** Says which item (or member) a range of a file is, by the one item (or member) anchor inside it. */
+function keyAt(ws: Workspace, file: string, of: "item" | "member"): KeyAt {
+  const anchors = ws.anchors.inFile(file).filter((a) => (itemIdOf(a.id) === a.id) === (of === "item"));
+  return (start, end) => {
+    const inside = anchors.filter((a) => start <= a.offset && a.offset < end);
+    return inside.length === 1 ? inside[0]!.id : undefined;
+  };
 }
 
 /** Source files of the project as repo-relative paths (no declaration files, nothing outside the root). */
@@ -99,11 +152,31 @@ export const DEFAULT_SAFETY: SafetyOptions = { effectOrder: "warn", crossModule:
 
 export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEFAULT_SAFETY): ApplyReport {
   const report: ApplyReport = { diagnostics: [], applied: [] };
+  try {
+    return applyPhases(ws, plan, safety, report);
+  } catch (e) {
+    if (!(e instanceof LostNode)) throw e;
+    report.diagnostics.push({
+      severity: "error",
+      code: "internal-lost-node",
+      message: `husk lost track of a declaration while applying the plan (${e.message}); this is a husk bug, please report it`,
+      file: parseNodeId(e.message).path,
+    });
+    return report;
+  }
+}
+
+function applyPhases(ws: Workspace, plan: Plan, safety: SafetyOptions, report: ApplyReport): ApplyReport {
   const fail = (code: string, message: string, file?: string, fix?: string) =>
     report.diagnostics.push({ severity: "error", code, message, ...(file ? { file } : {}), ...(fix ? { fix } : {}) });
-  const ids = new Identities();
   const ops = plan.ops;
   const of = <K extends Op["op"]>(k: K) => ops.filter((o): o is Extract<Op, { op: K }> => o.op === k);
+
+  const unanchored = anchorNodes(ws, ops);
+  if (unanchored !== undefined) {
+    fail(unanchored.code, unanchored.message, unanchored.file, unanchored.code === "stale-plan" ? "make the plan again: run `husk plan`" : undefined);
+    return report;
+  }
 
   // Phase 1: file renames.
   for (const op of of("renameFile")) {
@@ -119,32 +192,32 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
       const f = file === op.from ? op.to : file;
       ws.edit(f, specs.map((x) => ({ start: x.start, end: x.end, text: `${x.quote}${specifierFor(ws, f, op.to, { spec: x.spec, resolved: op.from })}${x.quote}` })));
     }
-    ids.renameFile(op.from, op.to);
     report.applied.push(`file    ${op.from} → ${op.to}${changes.length > 0 ? ` (${changes.length} file(s) updated)` : ""}`);
   }
   if (hasErrors(report)) return report;
 
   // Phase 2: all renames in one batch against one snapshot.
   const requests: RenameRequest[] = [];
-  const after: Array<() => void> = [];
+  /** Name positions each top-level rename may change: every declaration of its item. */
+  const mayRename = new Set<string>();
   for (const op of ops) {
     if (op.op !== "rename" && op.op !== "renameMember" && op.op !== "renameParam") continue;
-    const file = ids.file(op.file);
-    const sf = ws.sourceFile(file);
+    const at = locate(ws, op.node);
+    const { file, sf, top } = at;
     if (op.op === "rename") {
-      const top = findTopLevel(sf, op.name);
-      if (!top?.nameNode) {
-        fail("cannot-rename", `cannot find a renamable declaration ${op.name} in ${file}`, file);
+      const name = bindingNodes(top.statements[0]!)[op.binding];
+      if (!name || !ts.isIdentifier(name)) {
+        fail("cannot-rename", `${op.file}:${op.name} has no name that can be renamed`, file);
         continue;
       }
-      requests.push({ file, pos: top.nameNode.getStart(sf), from: op.name, to: op.to, kind: "symbol", label: `${op.file}:${op.name}` });
-      after.push(() => ids.renameName(op.file, op.name, op.to));
+      requests.push({ file, pos: name.getStart(sf), from: op.name, to: op.to, kind: "symbol", label: `${op.file}:${op.name}` });
+      mayRename.add(`${file}:${name.getStart(sf)}`);
+      for (const s of top.statements.slice(1)) for (const n of bindingNodes(s)) mayRename.add(`${file}:${n.getStart(sf)}`);
     } else if (op.op === "renameMember") {
-      const top = findTopLevel(sf, op.owner);
-      const c = asContainer(top?.statements[0]);
-      const nameNode = c && findMembers(c, op.member, op.static, sf).map(memberNameNode).find((n) => n !== undefined);
-      if (!c || !nameNode) {
-        fail("cannot-rename", `cannot find member ${memberRef(op.owner, op.member, op.static)} in ${file}`, file);
+      const c = at.container!;
+      const nameNode = at.group!.map(memberNameNode).find((n) => n !== undefined);
+      if (!nameNode) {
+        fail("cannot-rename", `cannot find the name of ${memberRef(op.owner, op.member, op.static)} in ${file}`, file);
         continue;
       }
       const external = externalContract(ws, c, op.member, op.static);
@@ -159,10 +232,9 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
       }
       requests.push({ file, pos: nameNode.getStart(sf), from: op.member, to: op.to, kind: "member", label: `${op.file}:${memberRef(op.owner, op.member, op.static)}`, containerPos: c.name!.getStart(sf), isStatic: op.static });
       if (ts.isInterfaceDeclaration(c) || ts.isTypeAliasDeclaration(c)) (report.structuralRenames ??= []).push(`${op.owner}.${op.member}`);
-      after.push(() => ids.renameMember(op.file, op.owner, op.static, op.member, op.to));
     } else {
-      const member = op.member === undefined ? undefined : { name: op.member, static: op.static ?? false };
-      const p = findParameter(sf, op.owner, member, op.signature, op.index);
+      const sigs = at.group ? memberSignatures(at.group) : itemSignatures(top);
+      const p = sigs[op.signature]?.parameters[op.index];
       if (!p || !ts.isIdentifier(p.name)) {
         fail("cannot-rename", `cannot find parameter ${op.name} of ${op.member ? memberRef(op.owner, op.member, op.static) : op.owner} in ${file}`, file);
         continue;
@@ -171,37 +243,15 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
     }
   }
   if (hasErrors(report)) return report;
-  requests.push(...propagateParamRenames(ws, ops, ids, report));
+  requests.push(...propagateParamRenames(ws, ops, report));
   if (requests.length > 0) {
     const r = computeRenames(ws, requests);
     report.diagnostics.push(...r.diagnostics);
+    for (const d of mergedDeclarations(ws, r.edits, mayRename)) fail("merged-declaration", d.message, d.file, d.fix);
     if (hasErrors(report)) return report;
     for (const [file, edits] of r.edits) ws.edit(file, edits);
-    for (const f of after) f();
     requests.forEach((req, i) => report.applied.push(`rename  ${req.label} → ${req.to} (${r.counts[i]} reference${r.counts[i] === 1 ? "" : "s"})`));
   }
-
-  // Renames and moves can give a declaration a namesake, and later phases find by name (F1, F2).
-  const namesakes = new Map<string, Set<string>>();
-  const noteNamesakes = (file: string, names: string[]) => {
-    const items = baseSection(file, ws.read(file), defaultRenderOptions).section.items.filter((i) => i.kind !== "export-default");
-    for (const name of names) {
-      if (items.filter((i) => i.names.includes(name)).length > 1) namesakes.set(file, (namesakes.get(file) ?? new Set()).add(name));
-    }
-  };
-  /** Refuse an op on a name that this apply made ambiguous; with no name, on a file that has one. */
-  const refuseNamesake = (file: string, name?: string) => {
-    const names = namesakes.get(file);
-    const hit = name === undefined ? names?.values().next().value : names?.has(name) ? name : undefined;
-    if (hit === undefined) return;
-    fail(
-      "duplicate-name",
-      `${file} would have more than one ${hit} after this refactor's renames and moves, so husk cannot tell which of them the other edits mean`,
-      file,
-      "apply the rename or move by itself (a moved declaration goes below the others, as it is), or choose another name",
-    );
-  };
-  for (const op of of("rename")) noteNamesakes(ids.file(op.file), [op.to]);
 
   // Checkpoint for the evaluation-order checks: renames cannot change evaluation order, so the
   // state after them is the baseline that moves and reorders are compared against.
@@ -210,52 +260,48 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
   // Phase 3: moves, all in one batch.
   const moveOps = of("move");
   if (moveOps.length > 0) {
-    for (const op of moveOps) refuseNamesake(ids.file(op.file), ids.name(op.file, op.name));
-    if (hasErrors(report)) return report;
-    // Every name that moves, not only the first of its statement.
-    const movedNames = moveOps.map((op) => ({ to: op.to, names: findNames(ws.sourceFile(ids.file(op.file)), ids.name(op.file, op.name)) }));
     const r = computeMoves(
       ws,
-      moveOps.map((op) => ({ file: ids.file(op.file), name: ids.name(op.file, op.name), to: op.to, label: `${op.file}:${op.name}` })),
+      moveOps.map((op) => {
+        const at = ws.anchors.get(op.node);
+        if (!at) throw new LostNode(op.node);
+        return { file: at.file, pos: at.offset, to: op.to, label: `${op.file}:${op.name}` };
+      }),
     );
     report.diagnostics.push(...r.diagnostics);
     if (hasErrors(report)) return report;
+    // Anchors in moved text go with it.
+    const carried = r.transfers.flatMap((t) =>
+      ws.anchors.inFile(t.from.file).filter((a) => t.from.start <= a.offset && a.offset < t.from.end).map((a) => ({ ...a, t, rel: a.offset - t.from.start })),
+    );
+    for (const a of carried) ws.anchors.delete(a.id);
+    const maps = new Map<string, EditMap>();
     try {
-      for (const [file, edits] of r.edits) ws.edit(file, edits);
+      for (const [file, edits] of r.edits) maps.set(file, ws.edit(file, edits));
     } catch (e) {
       if (!(e instanceof EditConflictError)) throw e;
       fail("internal-edit-conflict", `husk computed overlapping edits for the moves (${e.message}); this is a husk bug, please report it`);
       return report;
     }
-    for (const op of moveOps) {
-      ids.moveTo(op.file, op.name, op.to);
-      report.applied.push(`move    ${op.file}:${op.name} → ${op.to}`);
+    for (const { id, t, rel } of carried) {
+      const added = t.exportsAddedAt.filter((at) => at <= rel).length * "export ".length;
+      ws.anchors.set(id, t.to, maps.get(t.to)!.startOf(t.edit) + t.offset + rel + added);
     }
-    for (const m of movedNames) noteNamesakes(m.to, m.names);
+    for (const op of moveOps) report.applied.push(`move    ${op.file}:${op.name} → ${op.to}`);
     for (const a of r.autoExported) {
       report.diagnostics.push({ severity: "info", code: "export-added", message: `exported ${a.name} in ${a.file}: ${a.reason}`, file: a.file });
     }
   }
 
-  for (const op of of("setExport")) refuseNamesake(ids.fileOf(op.file, op.name), ids.name(op.file, op.name));
-  for (const op of of("reorder")) refuseNamesake(op.file);
-  for (const op of of("reorderMembers")) refuseNamesake(op.file, op.owner);
-  for (const op of of("doc")) refuseNamesake(ids.fileOf(op.file, op.name), ids.name(op.file, op.name));
-  if (hasErrors(report)) return report;
-
   // Phase 4: export changes. Un-exporting (or changing the export kind of) a symbol others import is refused.
   for (const op of of("setExport")) {
-    const file = ids.fileOf(op.file, op.name);
-    const name = ids.name(op.file, op.name);
-    const sf = ws.sourceFile(file);
-    const top = findTopLevel(sf, name);
-    if (!top) {
-      fail("cannot-export", `cannot find ${name} in ${file}`, file);
-      continue;
-    }
-    if (op.from !== "no" && top.nameNode) {
+    const { file, sf, top } = locate(ws, op.node);
+    const name = top.nameNode?.text ?? op.name;
+    if (op.from !== "no") {
       const importers = new Set(
-        (ws.service.findReferences(ws.abs(file), top.nameNode.getStart(sf)) ?? [])
+        bindingNodes(top.statements[0]!)
+          .filter((n) => ts.isIdentifier(n))
+          .flatMap((n) => ws.service.findReferences(ws.abs(file), n.getStart(sf)) ?? [])
           .flatMap((r) => r.references)
           .map((r) => ws.rel(r.fileName))
           .filter((f) => f !== file),
@@ -275,10 +321,11 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
   }
   if (hasErrors(report)) return report;
 
-  // Phase 5: reorders (orders already use final names and paths).
+  // Phase 5: reorders, by identity.
   for (const op of of("reorder")) {
     try {
-      ws.write(op.file, reorderTopLevel(op.file, ws.read(op.file), op.order));
+      const r = reorderTopLevel(op.file, ws.read(op.file), op.nodes, keyAt(ws, op.file, "item"));
+      ws.write(op.file, r.text, r.map);
       report.applied.push(`reorder ${op.file}`);
     } catch (e) {
       if (!(e instanceof ArrangeError)) throw e;
@@ -286,33 +333,26 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
     }
   }
   for (const op of of("reorderMembers")) {
+    const at = ws.anchors.get(op.node);
+    if (!at) throw new LostNode(op.node);
     try {
-      ws.write(op.file, reorderMembers(op.file, ws.read(op.file), op.owner, op.order));
+      const r = reorderMembers(at.file, ws.read(at.file), at.offset, op.owner, op.nodes, keyAt(ws, at.file, "member"));
+      ws.write(at.file, r.text, r.map);
       report.applied.push(`reorder ${op.file}:${op.owner}`);
     } catch (e) {
       if (!(e instanceof ArrangeError)) throw e;
-      fail("cannot-reorder", e.message, op.file);
+      fail("cannot-reorder", e.message, at.file);
     }
   }
   if (hasErrors(report)) return report;
 
   // Phase 6: docs.
   for (const op of of("doc")) {
-    const file = ids.fileOf(op.file, op.name);
-    const name = ids.name(op.file, op.name);
-    const sf = parseSource(file, ws.read(file));
-    const top = findTopLevel(sf, name);
-    let node: ts.Node | undefined = top?.statements[0];
-    if (op.member !== undefined) {
-      const c = asContainer(top?.statements[0]);
-      const memberNow = ids.member(op.file, op.name, op.static ?? false, op.member);
-      node = c ? findMembers(c, memberNow, op.static ?? false, sf)[0] : undefined;
-    }
-    if (!node) {
-      fail("cannot-edit-doc", `cannot find ${op.member ? memberRef(name, op.member, op.static) : name} in ${file}`, file);
-      continue;
-    }
-    ws.edit(file, docEdits(sf, node, op.doc));
+    const item = ws.anchors.get(itemIdOf(op.node));
+    if (!item) throw new LostNode(op.node);
+    const at = locate(ws, op.node, parseSource(item.file, ws.read(item.file)));
+    const node = at.group?.[0] ?? at.top.statements[0]!;
+    ws.edit(at.file, docEdits(at.sf, node, op.doc));
     report.applied.push(`doc     ${op.file}:${op.member ? memberRef(op.name, op.member, op.static) : op.name}`);
   }
   if (hasErrors(report)) return report;
@@ -326,11 +366,29 @@ export function applyPlan(ws: Workspace, plan: Plan, safety: SafetyOptions = DEF
   return report;
 }
 
-/** All names bound by the declaration of `name`. */
-function findNames(sf: ts.SourceFile, name: string): string[] {
-  const first = findTopLevel(sf, name)?.statements[0];
-  if (!first || !ts.isVariableStatement(first)) return [name];
-  return first.declarationList.declarations.flatMap((d) => bindingNames(d.name));
+/**
+ * TypeScript merges the declarations of one name (a type and a const, two interfaces, a function
+ * and a namespace), and renaming one renames them all. A rename that reaches a top-level
+ * declaration other than the one renamed would change a declaration the outline didn't change.
+ */
+function mergedDeclarations(ws: Workspace, edits: Map<string, Array<{ start: number }>>, mayRename: Set<string>): Array<{ message: string; file: string; fix: string }> {
+  const out: Array<{ message: string; file: string; fix: string }> = [];
+  for (const [file, list] of edits) {
+    const sf = ws.sourceFile(file);
+    for (const e of list) {
+      if (mayRename.has(`${file}:${e.start}`)) continue;
+      const node = nodeAt(sf, e.start);
+      const top = sf.statements[statementAt(sf, e.start)];
+      if (!top || !bindingNodes(top).includes(node)) continue;
+      const line = sf.getLineAndCharacterOfPosition(e.start).line + 1;
+      out.push({
+        message: `renaming ${node.getText(sf)} would also rename the declaration of it at ${file}:${line}, because TypeScript merges declarations of one name`,
+        file,
+        fix: `rename that declaration in the outline too, with the same \`[was ${node.getText(sf)}]\` marker, or neither`,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -340,7 +398,7 @@ function findNames(sf: ts.SourceFile, name: string): string[] {
  *  - when every overload signature now agrees on a parameter's new name, the hidden
  *    implementation's parameter follows if it had one of the old names.
  */
-function propagateParamRenames(ws: Workspace, ops: Op[], ids: Identities, report: ApplyReport): RenameRequest[] {
+function propagateParamRenames(ws: Workspace, ops: Op[], report: ApplyReport): RenameRequest[] {
   const out: RenameRequest[] = [];
   const params = ops.filter((o): o is Extract<Op, { op: "renameParam" }> => o.op === "renameParam");
   const note = (message: string, file: string) => report.diagnostics.push({ severity: "info", code: "param-propagated", message, file });
@@ -349,11 +407,8 @@ function propagateParamRenames(ws: Workspace, ops: Op[], ids: Identities, report
 
   for (const op of params) {
     if (op.member === undefined) continue;
-    const file = ids.file(op.file);
-    const sf = ws.sourceFile(file);
-    const c = asContainer(findTopLevel(sf, op.owner)?.statements[0]);
-    if (!c) continue;
-    const members = findMembers(c, op.member, op.static ?? false, sf);
+    const { file, sf, container: c, group: members } = locate(ws, op.node);
+    if (!c || !members) continue;
     const abstractish = ts.isInterfaceDeclaration(c) || ts.isTypeAliasDeclaration(c) || members.some((m) => ts.canHaveModifiers(m) && !!ts.getModifiers(m)?.some((x) => x.kind === ts.SyntaxKind.AbstractKeyword));
     const nameNode = members.map(memberNameNode).find((n) => n !== undefined);
     if (!abstractish || !nameNode) continue;
@@ -378,22 +433,12 @@ function propagateParamRenames(ws: Workspace, ops: Op[], ids: Identities, report
   }
 
   // Overload implementations.
-  const groups = new Map<string, Array<Extract<Op, { op: "renameParam" }>>>();
-  for (const op of params) {
-    const k = `${op.file}\0${op.owner}\0${op.member ?? ""}\0${op.static ?? false}`;
-    groups.set(k, [...(groups.get(k) ?? []), op]);
-  }
+  const groups = new Map<NodeId, Array<Extract<Op, { op: "renameParam" }>>>();
+  for (const op of params) groups.set(op.node, [...(groups.get(op.node) ?? []), op]);
   for (const group of groups.values()) {
     const op0 = group[0]!;
-    const file = ids.file(op0.file);
-    const sf = ws.sourceFile(file);
-    const top = findTopLevel(sf, op0.owner);
-    let decls: ts.SignatureDeclaration[] = [];
-    if (op0.member === undefined) decls = (top?.statements ?? []).filter((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s));
-    else {
-      const c = asContainer(top?.statements[0]);
-      if (c) decls = findMembers(c, op0.member, op0.static ?? false, sf).filter((m): m is ts.SignatureDeclaration => ts.isFunctionLike(m));
-    }
+    const { file, sf, top, group: members } = locate(ws, op0.node);
+    const decls = (members ?? top.statements).filter((m): m is ts.SignatureDeclaration => ts.isFunctionLike(m));
     const visible = visibleSignatures(decls);
     const impl = decls.find((d) => !visible.includes(d));
     if (!impl) continue;

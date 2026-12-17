@@ -38,10 +38,13 @@ test("plan of an edited outline", async () => {
   p.write(p.read().replace("export function foo(x: number) {…}\n", "").replace("export const y = 1;", "export const y = 1;\nexport function bar[was foo](value: number) {…}"));
   const r = await runPlan(p.cfg);
   expect(r.exitCode).toBe(EXIT.ok);
+  // Ops name their subject by node id (06 §5.2): the source file, its hash, the item's index.
+  const node = (r.plan.ops[0] as { node: string }).node;
+  expect(node).toMatch(/^src\/a\.ts#[0-9a-f]{8}:0$/);
   expect(r.plan.ops).toEqual([
-    { op: "rename", file: "src/a.ts", name: "foo", to: "bar" },
-    { op: "renameParam", file: "src/a.ts", owner: "foo", signature: 0, index: 0, name: "x", to: "value" },
-    { op: "move", file: "src/a.ts", name: "foo", to: "src/b.ts" },
+    { op: "rename", node, binding: 0, file: "src/a.ts", name: "foo", to: "bar" },
+    { op: "renameParam", node, file: "src/a.ts", owner: "foo", signature: 0, index: 0, name: "x", to: "value" },
+    { op: "move", node, file: "src/a.ts", name: "foo", to: "src/b.ts" },
   ]);
 });
 
