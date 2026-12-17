@@ -103,7 +103,32 @@ class Extractor {
     return { span: { start, end }, comments: [...leading, ...trailing].map((r) => normalizeComment(this.slice(r.pos, r.end))) };
   }
 
+  /**
+   * Comments between top-level declarations, other than their docs. Outlines never show them, so
+   * one there was written in the outline, and husk can't put it in the code (06 §6.1).
+   */
+  private looseComments(): void {
+    const text = this.sf.text;
+    const docs = new Set(this.sf.statements.map((s) => getDoc(this.sf, s)?.start));
+    const at = [...this.sf.statements.map((s) => s.pos), this.sf.endOfFileToken.pos];
+    const seen = new Set<number>();
+    for (const pos of at) {
+      for (const r of ts.getLeadingCommentRanges(text, pos) ?? []) {
+        if (docs.has(r.pos) || seen.has(r.pos)) continue;
+        seen.add(r.pos);
+        this.diagnostics.push({
+          severity: "error",
+          code: "unsupported-edit",
+          message: "a comment between declarations can't be applied: husk only writes code it can place",
+          ...this.at(r.pos),
+          fix: "remove it from the outline, and write the comment in the code",
+        });
+      }
+    }
+  }
+
   items(): Item[] {
+    this.looseComments();
     const out: Item[] = [];
     const st = this.sf.statements;
     for (let i = 0; i < st.length; ) {

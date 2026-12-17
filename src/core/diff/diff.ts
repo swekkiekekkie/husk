@@ -195,6 +195,8 @@ class Differ {
 
       const old = s.wasPath ?? s.path;
       const b = this.baseByPath.get(old);
+      // A section that is out of date but holds no edits is just not refreshed yet: leave it out.
+      if (s.untouched && !s.wasPath && (!b || b.hash !== s.hash)) continue;
       if (!b) {
         this.error("unknown-file", `${old} is not a source file (anymore)`, s.loc, "run `husk outline`. If it reports section-conflict, note the edits, delete the section, run `husk outline` again and redo them");
         continue;

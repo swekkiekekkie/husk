@@ -109,6 +109,8 @@ export interface Section {
   hash: string | null;
   /** Hash of the section's text as husk printed it (outline format v2); absent in v1 outlines. */
   bodyHash?: string;
+  /** Whether the section is exactly as husk printed it, by its body hash (outline v2 only). */
+  untouched?: boolean;
   /** `[was <oldPath>]` on the section header. */
   wasPath?: string;
   /**

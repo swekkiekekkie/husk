@@ -111,3 +111,8 @@ test("`// @wiring` is read like `// @reexports` (06 §4)", async () => {
   expect(errorCodes(r.plan)).toEqual([]);
   expect(r.plan.ops).toEqual([]);
 });
+
+test("a comment written between declarations is refused, not dropped by the next refresh (06 §6.1)", async () => {
+  const r = await plan({ "a.ts": lines("export const a = 1;", "export const b = 2;") }, sub("export const b", "// a note\nexport const b"));
+  expect(r.codes).toEqual(["unsupported-edit"]);
+});

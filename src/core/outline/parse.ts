@@ -7,6 +7,7 @@
  */
 import type { Diagnostic, Loc, Section } from "../model/model.ts";
 import { lineCol } from "../util/text.ts";
+import { bodyHash } from "./print.ts";
 import { parseSectionBody } from "../../backends/typescript/syntax/extract.ts";
 
 export interface ParseResult {
@@ -110,6 +111,7 @@ export function parseOutline(fileName: string, text: string): ParseResult {
     const section: Section = { path, hash: m[3] ?? null, reexports, items, loc };
     if (wasPath !== undefined) section.wasPath = wasPath;
     if (problem !== undefined) section.problem = problem;
+    if (m[4]) section.untouched = bodyHash(text.slice(lineStarts[h]!, bodyEnd)) === m[4];
     if (m[4]) section.bodyHash = m[4];
     sections.push(section);
     raw.push(text.slice(lineStarts[h]!, bodyEnd).replace(/\s+$/, ""));

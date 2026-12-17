@@ -2,6 +2,13 @@
 
 All notable changes to husk are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and husk uses [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A section that was out of date but held no edits blocked every plan (`stale-section`). It is left out now, until `husk outline` refreshes it.
+- A comment written in an outline between two declarations was ignored, and erased by the next refresh. It is refused now, like any edit husk can't apply.
+
 ## [0.2.1] - 2026-12-17
 
 More correctness fixes: edits of declarations whose name repeats, outline edits that went unnoticed, and checks that the result matches the edit before anything is written.

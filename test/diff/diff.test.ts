@@ -202,7 +202,11 @@ describe("files", () => {
 
   test("stale, unknown and conflicting sections", () => {
     const s = setup(user);
-    expect(s.plan((t) => t.replace(/(\/\/ @file src\/util\.ts #)[0-9a-f]+/, "$100000000")).errors).toEqual(["stale-section"]);
+    const stale = (t: string) => t.replace(/(\/\/ @file src\/util\.ts #)[0-9a-f]+/, "$100000000");
+    // Out of date but untouched: it holds no edits, so the plan leaves it out.
+    expect(s.plan(stale)).toMatchObject({ errors: [], ops: [] });
+    // Out of date and edited: refused.
+    expect(s.plan((t) => stale(t).replace(/(\/\/ @file src\/util\.ts #00000000\.)[0-9a-f]+/, "$1ffffffff")).errors).toEqual(["stale-section"]);
     expect(s.plan(sub("// @file src/util.ts", "// @file src/user.ts [was src/util.ts]")).errors).toContain("duplicate-section");
     expect(s.plan((t) => `${t}\n// @file src/util.ts\n`).errors).toContain("duplicate-section");
     expect(s.plan((t) => t.replace(/\/\/ @file src\/util\.ts #[0-9a-f.]+/, "// @file src/util.ts")).errors).toEqual(["new-file-exists"]);
