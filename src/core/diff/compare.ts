@@ -5,7 +5,8 @@
  * closing bracket. Comments are tokens, compared exactly apart from trailing whitespace and
  * uniform indentation, so an edit to one is never silently lost (F15).
  */
-import { type Token, tokenize } from "../../backends/typescript/syntax/tokens.ts";
+import { tokenize } from "../../backends/typescript/syntax/tokens.ts";
+import type { Token } from "../../backend-api/syntax.ts";
 
 /** new name → set of old names it may stand for. */
 export type RenameMap = Map<string, Set<string>>;

@@ -26,7 +26,6 @@ import {
   type TopLevel,
 } from "../engine/locate.ts";
 import { EditConflictError, type EditMap, type Workspace } from "../engine/workspace.ts";
-import { defaultRenderOptions } from "../backends/typescript/syntax/render.ts";
 import { baseSection } from "../core/project/base.ts";
 import { parseSource } from "../backends/typescript/syntax/ast.ts";
 import { memberRef } from "../core/plan/format.ts";
@@ -39,6 +38,7 @@ import { computeMoves } from "./move.ts";
 import { computeRenames, type RenameRequest } from "./rename.ts";
 import { docEdits, docEditProblem } from "../backends/typescript/syntax/docs.ts";
 import type { NodeId } from "../backend-api/model.ts";
+import { defaultRenderOptions } from "../core/project/config.ts";
 
 export interface ApplyReport {
   diagnostics: Diagnostic[];

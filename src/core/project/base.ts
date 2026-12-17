@@ -9,7 +9,8 @@ import { nodeId } from "../model/identity.ts";
 import type { Diagnostic, Section } from "../../backend-api/model.ts";
 import { parseOutline } from "../outline/parse.ts";
 import { printSection, RESERVED_LINE } from "../outline/print.ts";
-import { renderSource, type RenderOptions } from "../../backends/typescript/syntax/render.ts";
+import { renderSource } from "../../backends/typescript/syntax/render.ts";
+import type { RenderOptions } from "../../backend-api/syntax.ts";
 
 export interface BaseSection extends Section {
   /** The printed outline text of this section (no trailing newline). */

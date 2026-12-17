@@ -9,15 +9,8 @@ import ts from "typescript";
 import type { SourceOrigin } from "../../../backend-api/model.ts";
 import { contentHash, sliceWithReplacements, type Replacement } from "../../../core/util/text.ts";
 import { declName, functionGroupEnd, getDoc, hasModifier, parseSource, bindingNames } from "./ast.ts";
-
-export interface RenderOptions {
-  /** Initializers longer than this (or multi-line) are elided. */
-  maxInitChars: number;
-  /** Top-level statements longer than this (or multi-line) are elided. */
-  maxStmtChars: number;
-}
-
-export const defaultRenderOptions: RenderOptions = { maxInitChars: 60, maxStmtChars: 80 };
+import type { RenderOptions, RenderedItem } from "../../../backend-api/syntax.ts";
+import { defaultRenderOptions } from "../../../core/project/config.ts";
 
 /**
  * Bump whenever rendering output changes for the same input. Section hashes include it, so
@@ -28,12 +21,6 @@ export const RENDER_VERSION = 1;
 /** Section hash: covers the source text AND everything that influences its rendering. */
 export function sectionHash(sourceText: string, opts: RenderOptions): string {
   return contentHash(`${RENDER_VERSION}\0${opts.maxInitChars}\0${opts.maxStmtChars}\0${sourceText}`);
-}
-
-export interface RenderedItem {
-  doc: string | null;
-  text: string;
-  origin: SourceOrigin;
 }
 
 export interface RenderedSection {

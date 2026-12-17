@@ -10,8 +10,8 @@ import { printSection } from "../../src/core/outline/print.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { renderSource } from "../../src/backends/typescript/syntax/render.ts";
 import { baseSection } from "../../src/core/project/base.ts";
-import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
 import { diff } from "../../src/core/diff/diff.ts";
+import { defaultRenderOptions } from "../../src/core/project/config.ts";
 
 const root = join(import.meta.dirname, "../..");
 

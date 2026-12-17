@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { defaultLayout, type LayoutMode, type LayoutOptions } from "../outline/print.ts";
-import { defaultRenderOptions } from "../../backends/typescript/syntax/render.ts";
 import type { Level, SafetyOptions } from "../../check/evalorder.ts";
+import type { RenderOptions } from "../../backend-api/syntax.ts";
 
 export interface HuskConfig {
   /** Absolute project root (directory of husk.config.json, or cwd). */
@@ -110,3 +110,5 @@ export function resolveConfig(root: string, raw: Record<string, unknown>): HuskC
     hooks: { postApply: hook("postApply"), postOutline: hook("postOutline") },
   };
 }
+
+export const defaultRenderOptions: RenderOptions = { maxInitChars: 60, maxStmtChars: 80 };

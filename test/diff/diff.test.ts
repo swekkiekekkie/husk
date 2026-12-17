@@ -4,9 +4,9 @@ import { diff } from "../../src/core/diff/diff.ts";
 import type { Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { printOutlineFile } from "../../src/core/outline/print.ts";
-import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
 import { formatOp } from "../../src/core/plan/format.ts";
 import { baseSection } from "../../src/core/project/base.ts";
+import { defaultRenderOptions } from "../../src/core/project/config.ts";
 
 function setup(files: Record<string, string>) {
   const base: Section[] = Object.entries(files).map(([p, t]) => baseSection(p, t, defaultRenderOptions).section);

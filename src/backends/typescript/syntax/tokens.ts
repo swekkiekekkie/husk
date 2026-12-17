@@ -1,11 +1,7 @@
 import ts from "typescript";
 import { languageVariantFor } from "./ast.ts";
 import { normalizeComment } from "../../../core/util/text.ts";
-
-export interface Token {
-  text: string;
-  ident: boolean;
-}
+import type { Token } from "../../../backend-api/syntax.ts";
 
 /** After these, a `/` divides; anywhere else it starts a regular expression. */
 const ENDS_OPERAND = new Set([

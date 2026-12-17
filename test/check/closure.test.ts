@@ -4,9 +4,9 @@ import { checkClosure } from "../../src/core/checks/closure.ts";
 import type { Section } from "../../src/backend-api/model.ts";
 import { parseOutline } from "../../src/core/outline/parse.ts";
 import { printOutlineFile } from "../../src/core/outline/print.ts";
-import { defaultRenderOptions } from "../../src/backends/typescript/syntax/render.ts";
 import type { Op } from "../../src/core/plan/plan.ts";
 import { baseSection } from "../../src/core/project/base.ts";
+import { defaultRenderOptions } from "../../src/core/project/config.ts";
 
 const source = 'export type Color = "r";\nexport const Color = { v: 1 };\nexport function f(a: number) {\n  return a;\n}\n';
 const outlineOf = (text: string): Section => baseSection("a.ts", text, defaultRenderOptions).section;
